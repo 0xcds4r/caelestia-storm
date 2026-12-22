@@ -23,6 +23,8 @@ Singleton {
     property string previousScheme: ""
     // Hyprland shortcuts registered for plugins, so a restart can unbind the previous set
     property var registeredBinds: []
+    // Show app icons on window previews in the overview grid
+    property bool showOverviewIcons: true
 
     function save(): void {
         const data = JSON.stringify({
@@ -31,7 +33,8 @@ Singleton {
             disabledPlugins: root.disabledPlugins,
             appliedPluginScheme: root.appliedPluginScheme,
             previousScheme: root.previousScheme,
-            registeredBinds: root.registeredBinds
+            registeredBinds: root.registeredBinds,
+            showOverviewIcons: root.showOverviewIcons
         });
         // The plugin scripts read this file so they do not even execute disabled plugins.
         const disabled = root.disabledPlugins.join("\n");
@@ -53,6 +56,11 @@ Singleton {
 
         root.save();
         Hypr.applyWindowOptions();
+    }
+
+    function setShowOverviewIcons(value: bool): void {
+        root.showOverviewIcons = value;
+        root.save();
     }
 
     function setPluginEnabled(pluginId: string, enabled: bool): void {
@@ -81,6 +89,8 @@ Singleton {
                     root.appliedPluginScheme = data.appliedPluginScheme;
                 if (typeof data.previousScheme === "string")
                     root.previousScheme = data.previousScheme;
+                if (typeof data.showOverviewIcons === "boolean")
+                    root.showOverviewIcons = data.showOverviewIcons;
             } catch (error) {
                 console.warn("Unable to parse ui-prefs.json:", error);
             }

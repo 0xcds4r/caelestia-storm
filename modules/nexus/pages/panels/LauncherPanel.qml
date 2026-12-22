@@ -4,6 +4,7 @@ import QtQuick
 import QtQuick.Layouts
 import Caelestia.Config
 import Caelestia.I18n
+import qs.services
 import qs.modules.nexus.common
 
 PageBase {
@@ -65,8 +66,15 @@ PageBase {
             text: Tr.tr("Display")
         }
 
-        StepperRow {
+        ToggleRow {
             first: true
+            text: Tr.tr("Window icons in overview")
+            subtext: Tr.tr("Show app icons on window previews in the workspace grid")
+            checked: UiPrefs.showOverviewIcons
+            onToggled: UiPrefs.setShowOverviewIcons(checked)
+        }
+
+        StepperRow {
             label: Tr.tr("Max items shown")
             value: Config.launcher.maxShown
             from: 1
