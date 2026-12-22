@@ -106,7 +106,7 @@ Item {
                 anchors.top: parent.top
                 screenState: root.screenState
                 keepAwakeHeight: Math.round(overview.cellHeight * 0.6)
-                contentBottom: overview.cellHeight * 2 + overview.cellSpacing
+                contentBottom: overview.pad + overview.cellHeight * 2 + overview.cellSpacing
             }
         }
 

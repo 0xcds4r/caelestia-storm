@@ -32,15 +32,19 @@ shows its star). Such a click is a no-op now.
 (a `ScreencopyView` per Wayland toplevel, refreshed periodically), drag & drop of windows
 between workspaces (`hl.dsp.window.move`), click on a window (focus) and on a workspace (jump).
 
-- Previews are clamped into their cell, rounded with `Mask` (`layer.effect`), and sit on
-  an opaque black backdrop (the cell background is black too when the workspace has
-  windows).
+- The workspace grid follows the illogical-impulse `end-4` overview look: one rounded
+  `surfaceContainer` panel with 10 px padding and 5 px gaps, `surfaceContainerLow` cells
+  with large outer / small inner corner radii, the workspace number drawn large in every
+  cell, the active workspace outlined in `m3secondary`, and hovered/drop-target cells
+  brightened to `surfaceContainerHigh`.
+- Previews are clamped into their cell and rounded with `Mask` (`layer.effect`) using
+  per-corner radii computed from their distance to the cell edge (so they nest cleanly
+  inside the outer/inner cell radii). Each thumbnail has a subtle border overlay and a
+  centred app icon, like end-4.
 - Window geometry is computed relative to the monitor's *usable* area (`reserved` from
   Hyprland), so a window fills the whole cell — no bar-shaped cut-out.
-- The workspace number is only drawn for empty workspaces (`hasWindows(ws)`) — otherwise
-  it bled through translucent windows (Hyprland puts the backdrop into the toplevel buffer).
-- The active window of the current workspace gets a bold 3px outline (`activeWindowAddress`
-  via `focusHistoryID`); the mask, backdrop and outline all use `Tokens.rounding.large`.
+- The workspace number is drawn large under the windows in every cell (like end-4); the
+  active window gets a 2px `m3primary` outline, other previews a subtle 1px border.
 - Windows can be dragged inside a cell with the mouse: the preview follows the pointer
   (`MouseArea.drag.target`, `drag.threshold: 6`, no position bindings while dragging) and a
   drop on a sibling calls `hl.dsp.window.swap({ window, target })`, which reorders the
@@ -56,10 +60,14 @@ between workspaces (`hl.dsp.window.move`), click on a window (focus) and on a wo
   refreshed, the hidden spare is created and only swapped in once it has content and its
   buffer aspect matches the new window slot; failed or stale views are torn down and retried.
   The spare frames are refreshed every 600 ms while the overview is open.
-- During the rebuild the previews keep their pre-drop geometry (`layoutHold`), then all snap
-  to the retiled layout together once every capture is ready (`preview.landing` disables the
-  position animation for the snap). This avoids showing new window slots with old captures
-  letterboxed / black bands or leaving holes while clients commit their new sizes.
+- Drop transitions are animated: the dragged preview stays at the drop point and its
+  x/y/width/height glide to the new home geometry (`Behavior ... Anim.FastSpatial`).
+  For a same-cell swap the two previews optimistically exchange their slot rects right away
+  (`animateSwapWith()` / `setOptimistic()`), so both start moving on release instead of
+  waiting for Hyprland's refreshed client geometry; `syncPosition()` keeps x/y in sync even
+  when only one coordinate changes (the drag breaks the QML bindings). Captures swap in the
+  background under the cover-cropped old frame. If Hyprland does not move the window (e.g.
+  a nudge at the edge of the layout), `returnHomeTimer` glides the preview back to its slot.
 - Capture loaders are centred in a clipped area and sized to cover their slot using the
   capture's `sourceSize` aspect, so any transient stale frame crops to fill the tile instead
   of showing black bars. `previewUnder()` iterates the `Repeater` with `count`/`itemAt()`

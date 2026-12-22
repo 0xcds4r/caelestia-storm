@@ -19,12 +19,12 @@ Item {
     required property ShellScreen screen
     property bool live: true
     property double widthScale: 0.72
-    property real cellSpacing: 10
+    property real cellSpacing: 5
 
     readonly property int rows: 2
     readonly property int columns: 5
     readonly property int cellCount: rows * columns
-    readonly property real pad: 0
+    readonly property real pad: 10
 
     readonly property var monitor: Hypr.monitorFor(screen)
     readonly property string activeWsAddress: monitor?.activeWorkspace?.address ?? "1"
@@ -70,7 +70,7 @@ Item {
     }
 
     readonly property real availWidth: Math.max(320, screen.width * widthScale)
-    readonly property real cellWidth: Math.floor((availWidth - cellSpacing * (columns - 1)) / columns)
+    readonly property real cellWidth: Math.floor((availWidth - pad * 2 - cellSpacing * (columns - 1)) / columns)
     readonly property real cellHeight: Math.round(cellWidth * (screen.height / screen.width))
 
     readonly property var hyprToplevels: Hypr.toplevels.values
@@ -115,9 +115,8 @@ Item {
     // only swap to it once its buffer has the right aspect; a failed view is recreated and
     // retried. A timer refreshes the still frames while the overview is open.
     property int recaptureRev: 0
-    property bool layoutHold: false
     property bool draggingAny: false
-    property int geometryDelay: 50
+    property int geometryDelay: 15
     property int recaptureDelay: 100
 
     Timer {
@@ -146,65 +145,12 @@ Item {
         running: root.live
 
         onTriggered: {
-            if (!root.draggingAny && !root.layoutHold && !geometryTimer.running && !recaptureTimer.running)
+            if (!root.draggingAny && !geometryTimer.running && !recaptureTimer.running)
                 root.recaptureRev++;
         }
     }
 
-    Timer {
-        id: layoutReleaseTimer
-
-        interval: 600
-        repeat: false
-
-        onTriggered: root.releaseLayout()
-    }
-
-    function releaseLayout(): void {
-        if (!root.layoutHold)
-            return;
-
-        const container = previewLoader.item;
-
-        if (container) {
-            for (let i = 0; i < container.count; i++) {
-                const child = container.itemAt(i);
-
-                if (child && typeof child.settleLayout === "function")
-                    child.settleLayout();
-            }
-        }
-
-        root.layoutHold = false;
-        layoutReleaseTimer.stop();
-    }
-
-    function maybeReleaseLayout(): void {
-        if (!root.layoutHold)
-            return;
-
-        const container = previewLoader.item;
-
-        if (container) {
-            for (let i = 0; i < container.count; i++) {
-                const child = container.itemAt(i);
-
-                if (child && child.waitingCapture)
-                    return;
-            }
-        }
-
-        root.releaseLayout();
-    }
-
     function recapturePreviews(): void {
-        // Keep the pre-drop layout on screen while captures are rebuilt in the background;
-        // applying the new geometry as each window commits its new size would leave holes and
-        // mismatched tiles. Once the fresh captures are ready everything snaps together.
-        root.layoutHold = true;
-        layoutReleaseTimer.restart();
-        // Layout-only changes (e.g. window.swap inside a workspace) don't always emit a
-        // Hyprland event, so refresh the per-window geometry before rebuilding captures.
         geometryTimer.restart();
         recaptureTimer.restart();
     }
@@ -270,10 +216,10 @@ Item {
     }
 
     // Reorders a dragged window inside its own cell: focus it and nudge it towards the dropped spot
-    function moveWithinCell(moved: Item, dropX: real, dropY: real): void {
+    function moveWithinCell(moved: Item, dropX: real, dropY: real): bool {
         const movedAddr = moved.ipc?.address;
         if (!movedAddr)
-            return;
+            return false;
 
         const fromX = moved.homeX + moved.homeWidth / 2;
         const fromY = moved.homeY + moved.homeHeight / 2;
@@ -281,7 +227,7 @@ Item {
         const dy = dropY - fromY;
 
         if (Math.abs(dx) < moved.homeWidth * 0.25 && Math.abs(dy) < moved.homeHeight * 0.25)
-            return;
+            return false;
 
         const horizontal = Math.abs(dx) >= Math.abs(dy);
         const dir = horizontal ? (dx > 0 ? "r" : "l") : (dy > 0 ? "d" : "u");
@@ -292,6 +238,7 @@ Item {
         Hypr.dispatch(`hl.dsp.focus({ window = "address:${movedAddr}" })`);
         for (let i = 0; i < steps; i++)
             Hypr.dispatch(`hl.dsp.window.move({ direction = "${dir}" })`);
+        return true;
     }
 
     function moveVertical(dir: int): void {
@@ -349,8 +296,6 @@ Item {
             selectedCell = -1;
         } else {
             hoveredCell = -1;
-            root.layoutHold = false;
-            layoutReleaseTimer.stop();
         }
     }
 
@@ -385,6 +330,14 @@ Item {
     implicitWidth: columns * cellWidth + (columns - 1) * cellSpacing + pad * 2
     implicitHeight: rows * cellHeight + (rows - 1) * cellSpacing + pad * 2
 
+    Rectangle {
+        id: overviewBackground
+
+        anchors.fill: parent
+        radius: Tokens.rounding.large + root.pad
+        color: Colours.tPalette.m3surfaceContainer
+    }
+
     Repeater {
         model: root.cellCount
 
@@ -392,25 +345,29 @@ Item {
             id: cell
 
             required property int index
-
             readonly property int ws: root.baseWs + index
+            readonly property bool atLeft: index % root.columns === 0
+            readonly property bool atRight: index % root.columns === root.columns - 1
+            readonly property bool atTop: Math.floor(index / root.columns) === 0
+            readonly property bool atBottom: Math.floor(index / root.columns) === root.rows - 1
+            readonly property bool highlighted: root.hoveredCell === index
 
             x: root.pad + (index % root.columns) * (root.cellWidth + root.cellSpacing)
             y: root.pad + Math.floor(index / root.columns) * (root.cellHeight + root.cellSpacing)
             width: root.cellWidth
             height: root.cellHeight
-            radius: Tokens.rounding.large
-            color: root.hasWindows(ws) ? "#000000" : Qt.rgba(Colours.palette.m3surfaceContainerLow.r, Colours.palette.m3surfaceContainerLow.g, Colours.palette.m3surfaceContainerLow.b, 1)
-            border.width: 1
-            border.color: Qt.rgba(1, 1, 1, 0.06)
+            topLeftRadius: atLeft && atTop ? Tokens.rounding.large : Tokens.rounding.small
+            topRightRadius: atRight && atTop ? Tokens.rounding.large : Tokens.rounding.small
+            bottomLeftRadius: atLeft && atBottom ? Tokens.rounding.large : Tokens.rounding.small
+            bottomRightRadius: atRight && atBottom ? Tokens.rounding.large : Tokens.rounding.small
+            color: highlighted ? Colours.tPalette.m3surfaceContainerHigh : Colours.tPalette.m3surfaceContainerLow
 
             Text {
                 anchors.centerIn: parent
-                visible: !root.hasWindows(cell.ws)
                 text: cell.ws
-                color: Colours.palette.m3onSurface
-                opacity: 0.18
-                font.pixelSize: Math.round(root.cellHeight * 0.45)
+                color: Colours.tPalette.m3onSurface
+                opacity: 0.2
+                font.pixelSize: Math.round(root.cellHeight * 0.32)
                 font.weight: Font.DemiBold
                 font.family: Tokens.font.headline.large.family
             }
@@ -432,31 +389,49 @@ Item {
     Rectangle {
         id: cellHover
 
+        readonly property int idx: root.hoveredCell
+        readonly property bool atLeft: idx % root.columns === 0
+        readonly property bool atRight: idx % root.columns === root.columns - 1
+        readonly property bool atTop: Math.floor(idx / root.columns) === 0
+        readonly property bool atBottom: Math.floor(idx / root.columns) === root.rows - 1
+
         visible: root.hoveredCell >= 0 && root.hoveredCell !== root.selectedCell
-        x: root.pad + (root.hoveredCell % root.columns) * (root.cellWidth + root.cellSpacing)
-        y: root.pad + Math.floor(root.hoveredCell / root.columns) * (root.cellHeight + root.cellSpacing)
+        x: root.pad + (Math.max(0, root.hoveredCell) % root.columns) * (root.cellWidth + root.cellSpacing)
+        y: root.pad + Math.floor(Math.max(0, root.hoveredCell) / root.columns) * (root.cellHeight + root.cellSpacing)
         width: root.cellWidth
         height: root.cellHeight
         z: 2500
-        radius: Tokens.rounding.large
+        topLeftRadius: atLeft && atTop ? Tokens.rounding.large : Tokens.rounding.small
+        topRightRadius: atRight && atTop ? Tokens.rounding.large : Tokens.rounding.small
+        bottomLeftRadius: atLeft && atBottom ? Tokens.rounding.large : Tokens.rounding.small
+        bottomRightRadius: atRight && atBottom ? Tokens.rounding.large : Tokens.rounding.small
         color: "transparent"
-        border.width: 3
+        border.width: 2
         border.color: Qt.rgba(Colours.palette.m3primary.r, Colours.palette.m3primary.g, Colours.palette.m3primary.b, 0.45)
     }
 
     Rectangle {
         id: cellSelection
 
+        readonly property int idx: root.highlightedCell
+        readonly property bool atLeft: idx % root.columns === 0
+        readonly property bool atRight: idx % root.columns === root.columns - 1
+        readonly property bool atTop: Math.floor(idx / root.columns) === 0
+        readonly property bool atBottom: Math.floor(idx / root.columns) === root.rows - 1
+
         visible: root.highlightedCell >= 0 && root.highlightedCell < root.cellCount
-        x: root.pad + (root.highlightedCell % root.columns) * (root.cellWidth + root.cellSpacing)
-        y: root.pad + Math.floor(root.highlightedCell / root.columns) * (root.cellHeight + root.cellSpacing)
+        x: root.pad + (Math.max(0, root.highlightedCell) % root.columns) * (root.cellWidth + root.cellSpacing)
+        y: root.pad + Math.floor(Math.max(0, root.highlightedCell) / root.columns) * (root.cellHeight + root.cellSpacing)
         width: root.cellWidth
         height: root.cellHeight
         z: 3000
-        radius: Tokens.rounding.large
+        topLeftRadius: atLeft && atTop ? Tokens.rounding.large : Tokens.rounding.small
+        topRightRadius: atRight && atTop ? Tokens.rounding.large : Tokens.rounding.small
+        bottomLeftRadius: atLeft && atBottom ? Tokens.rounding.large : Tokens.rounding.small
+        bottomRightRadius: atRight && atBottom ? Tokens.rounding.large : Tokens.rounding.small
         color: "transparent"
-        border.width: 3
-        border.color: Colours.palette.m3primary
+        border.width: 2
+        border.color: Colours.palette.m3secondary
     }
 
     Loader {
@@ -521,16 +496,95 @@ Item {
                 readonly property real homeWidth: preview.fillsCell ? root.cellWidth : Math.max(preview.inset, Math.min(ipc?.size ? (ipc.size[0] / usableW) * root.cellWidth : root.cellWidth * 0.5, root.cellWidth - innerX))
                 readonly property real homeHeight: preview.fillsCell ? root.cellHeight : Math.max(preview.inset, Math.min(ipc?.size ? (ipc.size[1] / usableH) * root.cellHeight : root.cellHeight * 0.5, root.cellHeight - innerY))
 
+                readonly property bool cellAtLeft: index % root.columns === 0
+                readonly property bool cellAtRight: index % root.columns === root.columns - 1
+                readonly property bool cellAtTop: Math.floor(index / root.columns) === 0
+                readonly property bool cellAtBottom: Math.floor(index / root.columns) === root.rows - 1
+                readonly property real minWindowRadius: Tokens.rounding.small
+                readonly property real distanceFromLeft: Math.max(0, preview.homeX - preview.cellX)
+                readonly property real distanceFromRight: Math.max(0, preview.cellX + root.cellWidth - (preview.homeX + preview.homeWidth))
+                readonly property real distanceFromTop: Math.max(0, preview.homeY - preview.cellY)
+                readonly property real distanceFromBottom: Math.max(0, preview.cellY + root.cellHeight - (preview.homeY + preview.homeHeight))
+                readonly property real cornerTopLeftRadius: Math.max((cellAtLeft && cellAtTop ? Tokens.rounding.large : Tokens.rounding.small) - Math.max(distanceFromLeft, distanceFromTop), minWindowRadius)
+                readonly property real cornerTopRightRadius: Math.max((cellAtRight && cellAtTop ? Tokens.rounding.large : Tokens.rounding.small) - Math.max(distanceFromRight, distanceFromTop), minWindowRadius)
+                readonly property real cornerBottomLeftRadius: Math.max((cellAtLeft && cellAtBottom ? Tokens.rounding.large : Tokens.rounding.small) - Math.max(distanceFromLeft, distanceFromBottom), minWindowRadius)
+                readonly property real cornerBottomRightRadius: Math.max((cellAtRight && cellAtBottom ? Tokens.rounding.large : Tokens.rounding.small) - Math.max(distanceFromRight, distanceFromBottom), minWindowRadius)
+
                 property bool dragging: false
-                // Set right after a drop: the preview jumps to its new tile instead of gliding through
-                // the stale geometry Hyprland reports for a moment
-                property bool landing: false
-                // Pre-drop geometry kept while the new captures are being rebuilt
-                property real heldX: homeX
-                property real heldY: homeY
-                property real heldWidth: homeWidth
-                property real heldHeight: homeHeight
-                property bool waitingCapture: false
+                property real dropHomeX: 0
+                property real dropHomeY: 0
+                property bool optimistic: false
+                property real optimisticX: 0
+                property real optimisticY: 0
+                property real optimisticWidth: 0
+                property real optimisticHeight: 0
+                readonly property real targetX: preview.optimistic ? preview.optimisticX : preview.homeX
+                readonly property real targetY: preview.optimistic ? preview.optimisticY : preview.homeY
+                readonly property real targetWidth: preview.optimistic ? preview.optimisticWidth : preview.homeWidth
+                readonly property real targetHeight: preview.optimistic ? preview.optimisticHeight : preview.homeHeight
+
+                function syncPosition(): void {
+                    if (preview.dragging)
+                        return;
+
+                    if (preview.x !== preview.targetX)
+                        preview.x = preview.targetX;
+                    if (preview.y !== preview.targetY)
+                        preview.y = preview.targetY;
+                }
+
+                function setOptimistic(x: real, y: real, w: real, h: real): void {
+                    preview.optimisticX = x;
+                    preview.optimisticY = y;
+                    preview.optimisticWidth = w;
+                    preview.optimisticHeight = h;
+                    preview.optimistic = true;
+                    optimisticTimer.restart();
+                    preview.syncPosition();
+                }
+
+                function clearOptimistic(): void {
+                    if (!preview.optimistic)
+                        return;
+
+                    preview.optimistic = false;
+                    optimisticTimer.stop();
+                    preview.syncPosition();
+                }
+
+                function checkOptimistic(): void {
+                    if (preview.optimistic
+                        && Math.abs(preview.homeX - preview.optimisticX) < 1
+                        && Math.abs(preview.homeY - preview.optimisticY) < 1
+                        && Math.abs(preview.homeWidth - preview.optimisticWidth) < 1
+                        && Math.abs(preview.homeHeight - preview.optimisticHeight) < 1)
+                        preview.clearOptimistic();
+                }
+
+                // Swap the two previews' slots right away so both start gliding on release
+                // instead of waiting for Hyprland's refreshed client geometry.
+                function animateSwapWith(other: Item): void {
+                    if (!other)
+                        return;
+
+                    const myX = preview.homeX;
+                    const myY = preview.homeY;
+                    const myW = preview.homeWidth;
+                    const myH = preview.homeHeight;
+                    const otherX = other.homeX;
+                    const otherY = other.homeY;
+                    const otherW = other.homeWidth;
+                    const otherH = other.homeHeight;
+
+                    Qt.callLater(() => {
+                        if (!preview || !other)
+                            return;
+
+                        preview.setOptimistic(otherX, otherY, otherW, otherH);
+                        other.setOptimistic(myX, myY, myW, myH);
+                    });
+                }
+
                 // Two capture views are kept so a restart can warm the spare one before showing it
                 property bool captureAOn: true
                 property bool captureBOn: false
@@ -539,37 +593,11 @@ Item {
                 property bool captureNeedsRestart: false
                 property int captureTries: 0
 
-                function holdLayout(): void {
-                    preview.heldX = preview.x;
-                    preview.heldY = preview.y;
-                    preview.heldWidth = preview.homeWidth;
-                    preview.heldHeight = preview.homeHeight;
-                }
-
-                function settleLayout(): void {
-                    preview.heldX = preview.homeX;
-                    preview.heldY = preview.homeY;
-                    preview.heldWidth = preview.homeWidth;
-                    preview.heldHeight = preview.homeHeight;
-                    preview.landing = true;
-                    landTimer.restart();
-
-                    if (!preview.dragging) {
-                        preview.x = preview.homeX;
-                        preview.y = preview.homeY;
-                    }
-                }
-
                 Connections {
                     target: root
 
                     function onRecaptureRevChanged(): void {
                         preview.restartCapture();
-                    }
-
-                    function onLayoutHoldChanged(): void {
-                        if (root.layoutHold)
-                            preview.holdLayout();
                     }
                 }
 
@@ -629,7 +657,6 @@ Item {
 
                     preview.captureSwapping = true;
                     preview.captureNeedsRestart = false;
-                    preview.waitingCapture = true;
                     preview.armSpare();
                 }
 
@@ -655,9 +682,6 @@ Item {
                     if (preview.captureNeedsRestart) {
                         preview.captureNeedsRestart = false;
                         preview.restartCapture();
-                    } else {
-                        preview.waitingCapture = false;
-                        root.maybeReleaseLayout();
                     }
                 }
 
@@ -697,7 +721,6 @@ Item {
 
                         if (!root.live) {
                             preview.captureSwapping = false;
-                            preview.waitingCapture = false;
                             return;
                         }
 
@@ -706,17 +729,33 @@ Item {
                 }
 
                 Timer {
-                    id: landTimer
+                    id: optimisticTimer
 
                     interval: 450
                     repeat: false
 
-                    onTriggered: preview.landing = false
+                    onTriggered: preview.clearOptimistic()
                 }
 
+                Timer {
+                    id: returnHomeTimer
+
+                    interval: 180
+                    repeat: false
+
+                    onTriggered: {
+                        // If Hyprland did not actually move the window (e.g. nudge at the edge of
+                        // the layout), glide the preview back to its slot instead of leaving it
+                        // at the drop point.
+                        if (preview.homeX === preview.dropHomeX && preview.homeY === preview.dropHomeY) {
+                            preview.x = preview.homeX;
+                            preview.y = preview.homeY;
+                        }
+                    }
+                }
 
                 Behavior on x {
-                    enabled: !dragArea.drag.active && !preview.landing
+                    enabled: !dragArea.drag.active
 
                     Anim {
                         type: Anim.FastSpatial
@@ -724,41 +763,58 @@ Item {
                 }
 
                 Behavior on y {
-                    enabled: !dragArea.drag.active && !preview.landing
+                    enabled: !dragArea.drag.active
 
                     Anim {
                         type: Anim.FastSpatial
                     }
                 }
 
+                Behavior on width {
+                    enabled: !dragArea.drag.active
 
+                    Anim {
+                        type: Anim.FastSpatial
+                    }
+                }
 
+                Behavior on height {
+                    enabled: !dragArea.drag.active
 
-                x: homeX
-                y: homeY
-                width: root.layoutHold ? heldWidth : homeWidth
-                height: root.layoutHold ? heldHeight : homeHeight
+                    Anim {
+                        type: Anim.FastSpatial
+                    }
+                }
+
+                x: targetX
+                y: targetY
+                width: targetWidth
+                height: targetHeight
                 z: dragging ? 1000 : 10
                 visible: !preview.covered
 
+                onTargetXChanged: preview.syncPosition()
+                onTargetYChanged: preview.syncPosition()
                 onHomeXChanged: {
-                    if (root.layoutHold)
-                        return;
-                    heldX = homeX;
-                    if (!dragging)
-                        x = homeX;
+                    preview.checkOptimistic();
+                    if (!preview.optimistic)
+                        preview.syncPosition();
                 }
                 onHomeYChanged: {
-                    if (root.layoutHold)
-                        return;
-                    heldY = homeY;
-                    if (!dragging)
-                        y = homeY;
+                    preview.checkOptimistic();
+                    if (!preview.optimistic)
+                        preview.syncPosition();
                 }
-                onHomeWidthChanged: if (!root.layoutHold)
-                    heldWidth = homeWidth
-                onHomeHeightChanged: if (!root.layoutHold)
-                    heldHeight = homeHeight
+                onHomeWidthChanged: {
+                    preview.checkOptimistic();
+                    if (!preview.optimistic)
+                        preview.syncPosition();
+                }
+                onHomeHeightChanged: {
+                    preview.checkOptimistic();
+                    if (!preview.optimistic)
+                        preview.syncPosition();
+                }
 
                 Item {
                     id: frame
@@ -773,7 +829,10 @@ Item {
                         id: maskRect
 
                         anchors.fill: parent
-                        radius: Tokens.rounding.large
+                        topLeftRadius: preview.cornerTopLeftRadius
+                        topRightRadius: preview.cornerTopRightRadius
+                        bottomLeftRadius: preview.cornerBottomLeftRadius
+                        bottomRightRadius: preview.cornerBottomRightRadius
                         color: "black"
                         visible: false
                         layer.enabled: true
@@ -781,8 +840,11 @@ Item {
 
                     Rectangle {
                         anchors.fill: parent
-                        radius: Tokens.rounding.large
-                        color: "#000000"
+                        topLeftRadius: preview.cornerTopLeftRadius
+                        topRightRadius: preview.cornerTopRightRadius
+                        bottomLeftRadius: preview.cornerBottomLeftRadius
+                        bottomRightRadius: preview.cornerBottomRightRadius
+                        color: Qt.rgba(Colours.palette.m3surfaceContainerHighest.r, Colours.palette.m3surfaceContainerHighest.g, Colours.palette.m3surfaceContainerHighest.b, 0.15)
                     }
 
                     Item {
@@ -849,10 +911,8 @@ Item {
                     }
 
                     Image {
-                        anchors.left: parent.left
-                        anchors.top: parent.top
-                        anchors.margins: 6
-                        width: Math.max(14, Math.min(parent.width, parent.height) * 0.16)
+                        anchors.centerIn: parent
+                        width: Math.max(14, Math.min(parent.width, parent.height) * 0.34)
                         height: width
                         sourceSize.width: width * 2
                         sourceSize.height: height * 2
@@ -865,10 +925,13 @@ Item {
 
                 Rectangle {
                     anchors.fill: parent
-                    radius: Tokens.rounding.large
-                    color: "transparent"
-                    border.width: preview.dragging || preview.isActiveWindow ? 3 : 1
-                    border.color: preview.dragging || preview.isActiveWindow ? Colours.palette.m3primary : Qt.rgba(1, 1, 1, 0.08)
+                    topLeftRadius: preview.cornerTopLeftRadius
+                    topRightRadius: preview.cornerTopRightRadius
+                    bottomLeftRadius: preview.cornerBottomLeftRadius
+                    bottomRightRadius: preview.cornerBottomRightRadius
+                    color: preview.dragging ? Qt.rgba(Colours.palette.m3primary.r, Colours.palette.m3primary.g, Colours.palette.m3primary.b, 0.16) : "transparent"
+                    border.width: preview.dragging || preview.isActiveWindow ? 2 : 1
+                    border.color: preview.dragging || preview.isActiveWindow ? Colours.palette.m3primary : Qt.rgba(1, 1, 1, 0.1)
                 }
 
                 MouseArea {
@@ -895,6 +958,14 @@ Item {
                             preview.dragging = true;
                             root.draggingAny = true;
                         }
+
+                        if (drag.active) {
+                            const dropX = preview.x + preview.width / 2;
+                            const dropY = preview.y + preview.height / 2;
+                            const col = Math.max(0, Math.min(root.columns - 1, Math.floor((dropX - root.pad) / (root.cellWidth + root.cellSpacing))));
+                            const row = Math.max(0, Math.min(root.rows - 1, Math.floor((dropY - root.pad) / (root.cellHeight + root.cellSpacing))));
+                            root.hoveredCell = row * root.columns + col;
+                        }
                     }
 
                     onReleased: mouse => {
@@ -912,30 +983,41 @@ Item {
 
                         const dropX = preview.x + preview.width / 2;
                         const dropY = preview.y + preview.height / 2;
-                        const col = Math.max(0, Math.min(root.columns - 1, Math.floor(dropX / (root.cellWidth + root.cellSpacing))));
-                        const row = Math.max(0, Math.min(root.rows - 1, Math.floor(dropY / (root.cellHeight + root.cellSpacing))));
+                        const col = Math.max(0, Math.min(root.columns - 1, Math.floor((dropX - root.pad) / (root.cellWidth + root.cellSpacing))));
+                        const row = Math.max(0, Math.min(root.rows - 1, Math.floor((dropY - root.pad) / (root.cellHeight + root.cellSpacing))));
                         const targetWs = root.baseWs + row * root.columns + col;
                         const addr = preview.ipc?.address;
                         const currentWs = root.workspaceNumber(preview.hypr);
+                        let acted = false;
+                        preview.dropHomeX = preview.homeX;
+                        preview.dropHomeY = preview.homeY;
 
                         if (targetWs !== currentWs && addr) {
                             root.beginNoWarp();
                             Hypr.dispatch(`hl.dsp.window.move({ workspace = ${targetWs}, window = "address:${addr}", follow = false })`);
+                            acted = true;
                         } else if (targetWs === currentWs) {
                             // Dropped inside its own cell: swap with the window under the cursor. A swap
                             // keeps the focus untouched, so Hyprland does not warp the pointer.
                             const target = root.previewUnder(dropX, dropY, currentWs, preview);
                             if (target) {
+                                preview.animateSwapWith(target);
                                 root.swapWith(preview, target);
+                                acted = true;
                             } else {
-                                root.moveWithinCell(preview, dropX, dropY);
+                                acted = root.moveWithinCell(preview, dropX, dropY);
                             }
                         }
 
-                        preview.landing = true;
-                        landTimer.restart();
-                        preview.x = preview.homeX;
-                        preview.y = preview.homeY;
+                        if (!acted) {
+                            // No layout change: glide back to the original slot.
+                            Qt.callLater(() => preview.syncPosition());
+                            return;
+                        }
+
+                        // Keep the preview where it was dropped; the new home geometry will arrive
+                        // from Hyprland and the position/width/height behaviours animate to it.
+                        returnHomeTimer.restart();
                         root.recapturePreviews();
                     }
 
