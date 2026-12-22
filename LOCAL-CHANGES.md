@@ -579,7 +579,7 @@ The old "missing packages" warnings for individual libraries are gone — they c
 `utils/SysInfo.qml` reads the mainboard DMI fields (`board_vendor` / `board_name`) first and falls
 back to `sys_vendor` / `product_name`: desktops commonly leave the system fields as "To Be Filled By
 O.E.M.", which `sanitiseDmi()` drops, so the Device row rendered empty. Version string bumped to
-`STORM 1.4` (now `STORM 1.7`).
+`STORM 1.4` (now `STORM 1.8`).
 
 ## Crash: KDE icon engine on the render thread
 
@@ -642,6 +642,12 @@ PAM, `locked` stayed true and the screen came back. Now:
   suppressed);
 - `hypridle.conf` now calls `caelestia shell lock lock` instead of `loginctl lock-session`, so the
   idle lock never goes through logind in the first place.
+
+## Version 1.8
+
+Keep awake now actually prevents idle lock/DPMS/suspend: a logind idle inhibitor backs up the
+Wayland one (`hypridle` honors it) and the shell's own idle monitors check the toggle directly.
+The inhibitor only blocks `idle`, so manual suspend and critical-battery hibernate still work.
 
 ## Version 1.7
 
