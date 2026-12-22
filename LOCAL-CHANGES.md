@@ -63,6 +63,14 @@ between workspaces (`hl.dsp.window.move`), click on a window (focus) and on a wo
   and swapped in only once its buffer aspect matches the new slot; failed or stale views are
   torn down and retried. 750 ms after the drop `staticMode` is cleared and the visible views
   switch back to live.
+- Hyprland events while the overview is open (`movewindow`, `workspace`, `moveworkspace`,
+  `openwindow`, `closewindow`, fullscreen/floating/minimize/group changes) trigger a 40 ms
+  debounced `recapturePreviews()` even if `staticMode` is already active, so rapid consecutive
+  `Ctrl+Super+Shift+Arrows` moves keep refreshing the grid instead of leaving cells empty.
+- While in live mode a 150 ms `liveWatchdog` per preview checks that the visible
+  `ScreencopyView` still has content and matches the window aspect; a silently stalled export
+  (no `stopped` signal) is rebuilt through the static spare automatically, even without a
+  Hyprland event.
 - Drop transitions are animated: the dragged preview stays at the drop point and its
   x/y/width/height glide to the new home geometry (`Behavior ... Anim.FastSpatial`).
   For a same-cell swap the two previews optimistically exchange their slot rects right away
@@ -76,6 +84,9 @@ between workspaces (`hl.dsp.window.move`), click on a window (focus) and on a wo
   of showing black bars. `previewUnder()` iterates the `Repeater` with `count`/`itemAt()`
   (a Repeater has no `children`), and windows are sorted by Hyprland address so moving a
   window does not recreate delegates.
+- `UiPrefs.showOverviewIcons` (default `true`, persisted in `ui-prefs.json`) hides the app
+  icons on window previews. Exposed in Nexus → Panels → Launcher → Display → "Window icons in
+  overview".
 - Swapping or moving a window refocuses it and Hyprland yanks the cursor to the centre of
   the new layout. Warping is disabled for the drop with Lua `hl.config({ cursor = {
   no_warps = true } })` (`beginNoWarp()`) and restored 700 ms later from the value read at

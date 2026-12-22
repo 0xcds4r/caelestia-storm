@@ -164,6 +164,39 @@ Item {
         liveResumeTimer.restart();
     }
 
+    Timer {
+        id: layoutEventTimer
+
+        interval: 40
+        repeat: false
+
+        onTriggered: {
+            if (root.live && !root.draggingAny)
+                root.recapturePreviews();
+        }
+    }
+
+    Connections {
+        target: Hyprland
+
+        function onRawEvent(event): void {
+            if (!root.live)
+                return;
+
+            const n = event.name;
+            if (n.endsWith("v2"))
+                return;
+
+            // Window/workspace changes done by keybinds (Super+Ctrl+Shift+Arrows etc.) can leave
+            // live toplevel exports stalled on their last frame; rebuild them after the layout
+            // event settles. Drag/drop is already handled by recapturePreviews() on release.
+            if (["movewindow", "moveworkspace", "workspace", "focusedmon", "openwindow", "closewindow", "fullscreen", "changefloatingmode", "minimize", "pin", "togglegroup", "moveintogroup", "moveoutofgroup", "swapwindow"].includes(n)) {
+                if (!root.draggingAny)
+                    layoutEventTimer.restart();
+            }
+        }
+    }
+
     function recapturePreviews(): void {
         if (!root.staticMode)
             root.beginStaticMode();
@@ -630,6 +663,28 @@ Item {
                     return preview.captureShowB ? captureA : captureB;
                 }
 
+                function liveHealthy(): bool {
+                    const item = preview.captureShowB ? captureB.item : captureA.item;
+
+                    if (!item || !item.hasContent)
+                        return false;
+
+                    const iw = preview.ipc?.size?.[0] ?? 0;
+                    const ih = preview.ipc?.size?.[1] ?? 0;
+                    const sw = item.sourceSize?.width ?? 0;
+                    const sh = item.sourceSize?.height ?? 0;
+
+                    if (iw > 0 && ih > 0 && sw > 0 && sh > 0) {
+                        const want = iw / ih;
+                        const got = sw / sh;
+
+                        if (Math.abs(want - got) > Math.max(0.02, Math.min(want, got) * 0.02))
+                            return false;
+                    }
+
+                    return true;
+                }
+
                 function captureReady(): bool {
                     const loader = preview.captureSpare();
                     const item = loader.item;
@@ -750,6 +805,23 @@ Item {
                         }
 
                         preview.armSpare();
+                    }
+                }
+
+                Timer {
+                    id: liveWatchdog
+
+                    interval: 150
+                    repeat: true
+                    running: root.live && !root.staticMode && !preview.dragging && !preview.captureSwapping
+
+                    onTriggered: {
+                        // A live toplevel export can silently stall (hasContent becomes false, or
+                        // it keeps the pre-resize frame) after a workspace switch/shortcut move.
+                        // Rebuild it through the static spare + aspect check without waiting for
+                        // a Hyprland event.
+                        if (!preview.liveHealthy())
+                            preview.restartCapture();
                     }
                 }
 
@@ -942,7 +1014,7 @@ Item {
                         sourceSize.width: width * 2
                         sourceSize.height: height * 2
                         fillMode: Image.PreserveAspectFit
-                        visible: status === Image.Ready
+                        visible: UiPrefs.showOverviewIcons && status === Image.Ready
                         opacity: 0.9
                         source: Icons.getAppIcon(preview.ipc?.class ?? "", "application-x-executable")
                     }
