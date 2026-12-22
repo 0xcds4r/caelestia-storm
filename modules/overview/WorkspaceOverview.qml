@@ -110,14 +110,15 @@ Item {
 
     // Hyprland's toplevel export does not survive a resize: a live request that is still pending
     // when the window is retiled fails, and a request made too early captures the old buffer
-    // (which is then letterboxed into the new preview size) or a blank frame. Previews therefore
-    // use single-frame captures. After a drop they refresh the geometry, warm a hidden view, and
-    // only swap to it once its buffer has the right aspect; a failed view is recreated and
-    // retried. A timer refreshes the still frames while the overview is open.
+    // (which is then letterboxed into the new preview size) or a blank frame. During drag/drop
+    // previews use single-frame captures (warm a hidden view, swap only once its buffer matches
+    // the new aspect, retry failures); otherwise they run as live streams for smooth video.
     property int recaptureRev: 0
     property bool draggingAny: false
     property int geometryDelay: 15
     property int recaptureDelay: 100
+    property bool staticMode: false
+    property int staticRev: 0
 
     Timer {
         id: geometryTimer
@@ -138,21 +139,39 @@ Item {
     }
 
     Timer {
-        id: previewRefreshTimer
+        id: liveResumeTimer
 
-        interval: 600
-        repeat: true
-        running: root.live
+        interval: 750
+        repeat: false
 
-        onTriggered: {
-            if (!root.draggingAny && !geometryTimer.running && !recaptureTimer.running)
-                root.recaptureRev++;
-        }
+        onTriggered: root.staticMode = false
+    }
+
+    function beginStaticMode(): void {
+        if (root.staticMode)
+            return;
+
+        root.staticMode = true;
+        liveResumeTimer.stop();
+        root.staticRev++;
+    }
+
+    function resumeLiveSoon(delay: int): void {
+        if (!root.staticMode || !root.live)
+            return;
+
+        liveResumeTimer.interval = delay;
+        liveResumeTimer.restart();
     }
 
     function recapturePreviews(): void {
+        if (!root.staticMode)
+            root.beginStaticMode();
+
         geometryTimer.restart();
         recaptureTimer.restart();
+        liveResumeTimer.interval = 750;
+        liveResumeTimer.restart();
     }
 
     // Swapping or moving a window refocuses it, and Hyprland then yanks the cursor to the centre of
@@ -296,6 +315,8 @@ Item {
             selectedCell = -1;
         } else {
             hoveredCell = -1;
+            root.staticMode = false;
+            liveResumeTimer.stop();
         }
     }
 
@@ -597,6 +618,10 @@ Item {
                     target: root
 
                     function onRecaptureRevChanged(): void {
+                        preview.restartCapture();
+                    }
+
+                    function onStaticRevChanged(): void {
                         preview.restartCapture();
                     }
                 }
@@ -901,9 +926,9 @@ Item {
 
                         ScreencopyView {
                             captureSource: preview.modelData
-                            // Single-frame captures are refreshed by recreating the view, so no
-                            // long-lived request is pending when Hyprland resizes the window.
-                            live: false
+                            // Live while the overview is idle, but paused during swaps/drags so no
+                            // pending export request fails when Hyprland retiles the workspace.
+                            live: root.live && !root.staticMode && !preview.captureSwapping
                             paintCursor: false
 
                             onStopped: preview.restartCapture()
@@ -950,6 +975,7 @@ Item {
                     onPressed: {
                         dragArea.dragged = false;
                         dragArea.suppressClick = false;
+                        root.beginStaticMode();
                     }
 
                     onPositionChanged: {
@@ -957,6 +983,7 @@ Item {
                             dragArea.dragged = true;
                             preview.dragging = true;
                             root.draggingAny = true;
+                            root.beginStaticMode();
                         }
 
                         if (drag.active) {
@@ -1010,8 +1037,9 @@ Item {
                         }
 
                         if (!acted) {
-                            // No layout change: glide back to the original slot.
+                            // No layout change: glide back to the original slot and resume live.
                             Qt.callLater(() => preview.syncPosition());
+                            root.resumeLiveSoon(220);
                             return;
                         }
 

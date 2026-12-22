@@ -56,10 +56,13 @@ between workspaces (`hl.dsp.window.move`), click on a window (focus) and on a wo
   request made too early captures the old buffer or a blank frame. Single-frame views have no
   pending request during a resize, so the old preview stays on screen until a fresh hidden
   view is ready.
-- Each preview keeps two capture views (`captureA`/`captureB`). After a drop the geometry is
-  refreshed, the hidden spare is created and only swapped in once it has content and its
-  buffer aspect matches the new window slot; failed or stale views are torn down and retried.
-  The spare frames are refreshed every 600 ms while the overview is open.
+- Each preview keeps two capture views (`captureA`/`captureB`). Normally the visible view runs
+  as a live stream (`live: true`) for smooth realtime thumbnails. On mouse press / drag start
+  `staticMode` is enabled: every preview swaps to a single-frame hidden view (with no pending
+  export request), then after a drop the geometry is refreshed, a fresh static frame is warmed
+  and swapped in only once its buffer aspect matches the new slot; failed or stale views are
+  torn down and retried. 750 ms after the drop `staticMode` is cleared and the visible views
+  switch back to live.
 - Drop transitions are animated: the dragged preview stays at the drop point and its
   x/y/width/height glide to the new home geometry (`Behavior ... Anim.FastSpatial`).
   For a same-cell swap the two previews optimistically exchange their slot rects right away
