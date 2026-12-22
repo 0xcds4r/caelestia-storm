@@ -84,6 +84,10 @@ Item {
     readonly property var windows: ToplevelManager.toplevels.values.filter(t => {
         const ws = workspaceNumber(hyprFor(t));
         return ws > group * cellCount && ws <= (group + 1) * cellCount;
+    }).sort((a, b) => {
+        const aa = hyprFor(a)?.address ?? "";
+        const bb = hyprFor(b)?.address ?? "";
+        return aa < bb ? -1 : aa > bb ? 1 : 0;
     })
 
     readonly property string activeWindowAddress: {
@@ -104,21 +108,104 @@ Item {
         return wsWindows[0];
     }
 
-    // After a swap the live captures keep painting the frame they held before the windows were
-    // retiled. Reopening the overview always cleared that up, so every preview restarts its capture
-    // a moment after a drop. The restart is done with a second, hidden view so nothing goes black.
+    // Hyprland's toplevel export does not survive a resize: a live request that is still pending
+    // when the window is retiled fails, and a request made too early captures the old buffer
+    // (which is then letterboxed into the new preview size) or a blank frame. Previews therefore
+    // use single-frame captures. After a drop they refresh the geometry, warm a hidden view, and
+    // only swap to it once its buffer has the right aspect; a failed view is recreated and
+    // retried. A timer refreshes the still frames while the overview is open.
     property int recaptureRev: 0
+    property bool layoutHold: false
+    property bool draggingAny: false
+    property int geometryDelay: 50
+    property int recaptureDelay: 100
+
+    Timer {
+        id: geometryTimer
+
+        interval: root.geometryDelay
+        repeat: false
+
+        onTriggered: Hyprland.refreshToplevels()
+    }
 
     Timer {
         id: recaptureTimer
 
-        interval: 180
+        interval: root.recaptureDelay
         repeat: false
 
         onTriggered: root.recaptureRev++
     }
 
+    Timer {
+        id: previewRefreshTimer
+
+        interval: 600
+        repeat: true
+        running: root.live
+
+        onTriggered: {
+            if (!root.draggingAny && !root.layoutHold && !geometryTimer.running && !recaptureTimer.running)
+                root.recaptureRev++;
+        }
+    }
+
+    Timer {
+        id: layoutReleaseTimer
+
+        interval: 600
+        repeat: false
+
+        onTriggered: root.releaseLayout()
+    }
+
+    function releaseLayout(): void {
+        if (!root.layoutHold)
+            return;
+
+        const container = previewLoader.item;
+
+        if (container) {
+            for (let i = 0; i < container.count; i++) {
+                const child = container.itemAt(i);
+
+                if (child && typeof child.settleLayout === "function")
+                    child.settleLayout();
+            }
+        }
+
+        root.layoutHold = false;
+        layoutReleaseTimer.stop();
+    }
+
+    function maybeReleaseLayout(): void {
+        if (!root.layoutHold)
+            return;
+
+        const container = previewLoader.item;
+
+        if (container) {
+            for (let i = 0; i < container.count; i++) {
+                const child = container.itemAt(i);
+
+                if (child && child.waitingCapture)
+                    return;
+            }
+        }
+
+        root.releaseLayout();
+    }
+
     function recapturePreviews(): void {
+        // Keep the pre-drop layout on screen while captures are rebuilt in the background;
+        // applying the new geometry as each window commits its new size would leave holes and
+        // mismatched tiles. Once the fresh captures are ready everything snaps together.
+        root.layoutHold = true;
+        layoutReleaseTimer.restart();
+        // Layout-only changes (e.g. window.swap inside a workspace) don't always emit a
+        // Hyprland event, so refresh the per-window geometry before rebuilding captures.
+        geometryTimer.restart();
         recaptureTimer.restart();
     }
 
@@ -158,8 +245,8 @@ Item {
         if (!container)
             return null;
 
-        for (let i = 0; i < container.children.length; i++) {
-            const child = container.children[i];
+        for (let i = 0; i < container.count; i++) {
+            const child = container.itemAt(i);
             if (!child || child === except || !child.visible || typeof child.homeX !== "number")
                 continue;
             if (root.workspaceNumber(child.hypr) !== wsId)
@@ -262,6 +349,8 @@ Item {
             selectedCell = -1;
         } else {
             hoveredCell = -1;
+            root.layoutHold = false;
+            layoutReleaseTimer.stop();
         }
     }
 
@@ -436,12 +525,40 @@ Item {
                 // Set right after a drop: the preview jumps to its new tile instead of gliding through
                 // the stale geometry Hyprland reports for a moment
                 property bool landing: false
+                // Pre-drop geometry kept while the new captures are being rebuilt
+                property real heldX: homeX
+                property real heldY: homeY
+                property real heldWidth: homeWidth
+                property real heldHeight: homeHeight
+                property bool waitingCapture: false
                 // Two capture views are kept so a restart can warm the spare one before showing it
                 property bool captureAOn: true
                 property bool captureBOn: false
                 property bool captureShowB: false
                 property bool captureSwapping: false
+                property bool captureNeedsRestart: false
                 property int captureTries: 0
+
+                function holdLayout(): void {
+                    preview.heldX = preview.x;
+                    preview.heldY = preview.y;
+                    preview.heldWidth = preview.homeWidth;
+                    preview.heldHeight = preview.homeHeight;
+                }
+
+                function settleLayout(): void {
+                    preview.heldX = preview.homeX;
+                    preview.heldY = preview.homeY;
+                    preview.heldWidth = preview.homeWidth;
+                    preview.heldHeight = preview.homeHeight;
+                    preview.landing = true;
+                    landTimer.restart();
+
+                    if (!preview.dragging) {
+                        preview.x = preview.homeX;
+                        preview.y = preview.homeY;
+                    }
+                }
 
                 Connections {
                     target: root
@@ -449,13 +566,44 @@ Item {
                     function onRecaptureRevChanged(): void {
                         preview.restartCapture();
                     }
+
+                    function onLayoutHoldChanged(): void {
+                        if (root.layoutHold)
+                            preview.holdLayout();
+                    }
                 }
 
-                function restartCapture(): void {
-                    if (preview.captureSwapping)
-                        return;
+                function captureSpare(): Loader {
+                    return preview.captureShowB ? captureA : captureB;
+                }
 
-                    preview.captureSwapping = true;
+                function captureReady(): bool {
+                    const loader = preview.captureSpare();
+                    const item = loader.item;
+
+                    if (!item || !item.hasContent)
+                        return false;
+
+                    // A capture started while the window is still being resized can carry the old
+                    // buffer dimensions. If its aspect still differs from the window slot, the
+                    // buffer would be letterboxed inside the preview; wait for the new frame.
+                    const iw = preview.ipc?.size?.[0] ?? 0;
+                    const ih = preview.ipc?.size?.[1] ?? 0;
+                    const sw = item.sourceSize?.width ?? 0;
+                    const sh = item.sourceSize?.height ?? 0;
+
+                    if (iw > 0 && ih > 0 && sw > 0 && sh > 0) {
+                        const want = iw / ih;
+                        const got = sw / sh;
+
+                        if (Math.abs(want - got) > Math.max(0.02, Math.min(want, got) * 0.02))
+                            return false;
+                    }
+
+                    return true;
+                }
+
+                function armSpare(): void {
                     preview.captureTries = 0;
 
                     if (preview.captureShowB)
@@ -466,35 +614,94 @@ Item {
                     captureSwapTimer.restart();
                 }
 
-                function captureReady(): bool {
-                    const loader = preview.captureShowB ? captureA : captureB;
-
-                    return !loader.item || loader.item.hasContent;
-                }
-
-                function finishCaptureSwap(): void {
-                    preview.captureShowB = !preview.captureShowB;
-
+                function disarmSpare(): void {
                     if (preview.captureShowB)
                         preview.captureAOn = false;
                     else
                         preview.captureBOn = false;
+                }
 
+                function restartCapture(): void {
+                    if (preview.captureSwapping) {
+                        preview.captureNeedsRestart = true;
+                        return;
+                    }
+
+                    preview.captureSwapping = true;
+                    preview.captureNeedsRestart = false;
+                    preview.waitingCapture = true;
+                    preview.armSpare();
+                }
+
+                function retrySpare(): void {
+                    // Toggling active off and on in the same event loop turn does not recreate the
+                    // ScreencopyView, so leave it off until the retry timer fires.
+                    captureSwapTimer.stop();
+                    preview.disarmSpare();
+                    captureRetryTimer.restart();
+                }
+
+                function finishCaptureSwap(): void {
+                    if (!preview.captureReady()) {
+                        preview.retrySpare();
+                        return;
+                    }
+
+                    captureSwapTimer.stop();
+                    preview.captureShowB = !preview.captureShowB;
+                    preview.disarmSpare();
                     preview.captureSwapping = false;
+
+                    if (preview.captureNeedsRestart) {
+                        preview.captureNeedsRestart = false;
+                        preview.restartCapture();
+                    } else {
+                        preview.waitingCapture = false;
+                        root.maybeReleaseLayout();
+                    }
                 }
 
                 Timer {
                     id: captureSwapTimer
 
-                    interval: 60
+                    interval: 25
                     repeat: true
 
                     onTriggered: {
-                        if (!preview.captureReady() && ++preview.captureTries < 15)
+                        if (!preview.captureReady()) {
+                            ++preview.captureTries;
+
+                            // Retry immediately after a failed stream, and also periodically if the
+                            // export simply never delivered a usable frame (e.g. during a resize).
+                            if (preview.captureNeedsRestart || preview.captureTries >= 2) {
+                                preview.captureNeedsRestart = false;
+                                preview.retrySpare();
+                            }
+
+                            return;
+                        }
+
+                        preview.finishCaptureSwap();
+                    }
+                }
+
+                Timer {
+                    id: captureRetryTimer
+
+                    interval: 30
+                    repeat: false
+
+                    onTriggered: {
+                        if (!preview.captureSwapping)
                             return;
 
-                        stop();
-                        preview.finishCaptureSwap();
+                        if (!root.live) {
+                            preview.captureSwapping = false;
+                            preview.waitingCapture = false;
+                            return;
+                        }
+
+                        preview.armSpare();
                     }
                 }
 
@@ -529,15 +736,29 @@ Item {
 
                 x: homeX
                 y: homeY
-                width: homeWidth
-                height: homeHeight
+                width: root.layoutHold ? heldWidth : homeWidth
+                height: root.layoutHold ? heldHeight : homeHeight
                 z: dragging ? 1000 : 10
                 visible: !preview.covered
 
-                onHomeXChanged: if (!dragging)
-                    x = homeX
-                onHomeYChanged: if (!dragging)
-                    y = homeY
+                onHomeXChanged: {
+                    if (root.layoutHold)
+                        return;
+                    heldX = homeX;
+                    if (!dragging)
+                        x = homeX;
+                }
+                onHomeYChanged: {
+                    if (root.layoutHold)
+                        return;
+                    heldY = homeY;
+                    if (!dragging)
+                        y = homeY;
+                }
+                onHomeWidthChanged: if (!root.layoutHold)
+                    heldWidth = homeWidth
+                onHomeHeightChanged: if (!root.layoutHold)
+                    heldHeight = homeHeight
 
                 Item {
                     id: frame
@@ -564,22 +785,53 @@ Item {
                         color: "#000000"
                     }
 
-                    Loader {
-                        id: captureA
+                    Item {
+                        id: captureArea
 
                         anchors.fill: parent
-                        active: root.live && preview.captureAOn
-                        visible: !preview.captureShowB
-                        sourceComponent: captureComponent
-                    }
+                        clip: true
 
-                    Loader {
-                        id: captureB
+                        Loader {
+                            id: captureA
 
-                        anchors.fill: parent
-                        active: root.live && preview.captureBOn
-                        visible: preview.captureShowB
-                        sourceComponent: captureComponent
+                            anchors.centerIn: parent
+                            active: root.live && preview.captureAOn
+                            visible: !preview.captureShowB
+                            sourceComponent: captureComponent
+
+                            readonly property real slotAspect: parent.width / Math.max(1, parent.height)
+                            readonly property real srcAspect: {
+                                const it = item;
+
+                                if (it && it.hasContent && (it.sourceSize?.width ?? 0) > 0 && (it.sourceSize?.height ?? 0) > 0)
+                                    return it.sourceSize.width / it.sourceSize.height;
+
+                                return slotAspect;
+                            }
+                            width: parent.width * Math.max(1, srcAspect / slotAspect)
+                            height: parent.height * Math.max(1, slotAspect / srcAspect)
+                        }
+
+                        Loader {
+                            id: captureB
+
+                            anchors.centerIn: parent
+                            active: root.live && preview.captureBOn
+                            visible: preview.captureShowB
+                            sourceComponent: captureComponent
+
+                            readonly property real slotAspect: parent.width / Math.max(1, parent.height)
+                            readonly property real srcAspect: {
+                                const it = item;
+
+                                if (it && it.hasContent && (it.sourceSize?.width ?? 0) > 0 && (it.sourceSize?.height ?? 0) > 0)
+                                    return it.sourceSize.width / it.sourceSize.height;
+
+                                return slotAspect;
+                            }
+                            width: parent.width * Math.max(1, srcAspect / slotAspect)
+                            height: parent.height * Math.max(1, slotAspect / srcAspect)
+                        }
                     }
 
                     Component {
@@ -587,7 +839,9 @@ Item {
 
                         ScreencopyView {
                             captureSource: preview.modelData
-                            live: true
+                            // Single-frame captures are refreshed by recreating the view, so no
+                            // long-lived request is pending when Hyprland resizes the window.
+                            live: false
                             paintCursor: false
 
                             onStopped: preview.restartCapture()
@@ -639,6 +893,7 @@ Item {
                         if (drag.active && !dragArea.dragged) {
                             dragArea.dragged = true;
                             preview.dragging = true;
+                            root.draggingAny = true;
                         }
                     }
 
@@ -647,6 +902,7 @@ Item {
                         dragArea.dragged = false;
                         dragArea.suppressClick = wasDragging;
                         preview.dragging = false;
+                        root.draggingAny = false;
 
                         if (!wasDragging) {
                             preview.x = preview.homeX;
@@ -676,11 +932,11 @@ Item {
                             }
                         }
 
-                        root.recapturePreviews();
                         preview.landing = true;
                         landTimer.restart();
                         preview.x = preview.homeX;
                         preview.y = preview.homeY;
+                        root.recapturePreviews();
                     }
 
                     onClicked: mouse => {

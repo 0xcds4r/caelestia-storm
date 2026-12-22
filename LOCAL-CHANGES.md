@@ -28,9 +28,9 @@ shows its star). Such a click is a no-op now.
 
 ## 3. Workspace overview (new module)
 
-`modules/overview/WorkspaceOverview.qml` — a 2×5 grid of workspaces with live window
-previews (a `ScreencopyView` per Wayland toplevel), drag & drop of windows between
-workspaces (`hl.dsp.window.move`), click on a window (focus) and on a workspace (jump).
+`modules/overview/WorkspaceOverview.qml` — a 2×5 grid of workspaces with window previews
+(a `ScreencopyView` per Wayland toplevel, refreshed periodically), drag & drop of windows
+between workspaces (`hl.dsp.window.move`), click on a window (focus) and on a workspace (jump).
 
 - Previews are clamped into their cell, rounded with `Mask` (`layer.effect`), and sit on
   an opaque black backdrop (the cell background is black too when the workspace has
@@ -47,14 +47,24 @@ workspaces (`hl.dsp.window.move`), click on a window (focus) and on a workspace 
   tiles without touching the focused window.
 - `walk`-free drag: the preview position is set only by Qt, so the cursor never feeds back
   into the geometry; behaviour animations are disabled while `dragArea.drag.active`.
-- After a drop the preview snaps straight to its new tile (`preview.landing`, 450 ms): Hyprland
-  reports the old geometry for a moment, and animating through it looked broken.
-- Live captures kept painting the buffer they held before the swap (wrong window content and a
-  black band along the bottom of the tile) until the overview was reopened. Every preview now keeps
-  two `ScreencopyView`s (`captureA`/`captureB`): `recaptureRev` is bumped 180 ms after a drop, the
-  hidden view is created next to the visible one and the two are swapped only once the new view has
-  reported `hasContent`. Rebuilding in place (what opening the overview did) fixed the captures but
-  blacked the tiles out for a moment, hence the warm spare.
+- Previews use single-frame `ScreencopyView`s instead of live screencopy streams. A live
+  Hyprland toplevel export request that is pending while the window is retiled fails, and a
+  request made too early captures the old buffer or a blank frame. Single-frame views have no
+  pending request during a resize, so the old preview stays on screen until a fresh hidden
+  view is ready.
+- Each preview keeps two capture views (`captureA`/`captureB`). After a drop the geometry is
+  refreshed, the hidden spare is created and only swapped in once it has content and its
+  buffer aspect matches the new window slot; failed or stale views are torn down and retried.
+  The spare frames are refreshed every 600 ms while the overview is open.
+- During the rebuild the previews keep their pre-drop geometry (`layoutHold`), then all snap
+  to the retiled layout together once every capture is ready (`preview.landing` disables the
+  position animation for the snap). This avoids showing new window slots with old captures
+  letterboxed / black bands or leaving holes while clients commit their new sizes.
+- Capture loaders are centred in a clipped area and sized to cover their slot using the
+  capture's `sourceSize` aspect, so any transient stale frame crops to fill the tile instead
+  of showing black bars. `previewUnder()` iterates the `Repeater` with `count`/`itemAt()`
+  (a Repeater has no `children`), and windows are sorted by Hyprland address so moving a
+  window does not recreate delegates.
 - Swapping or moving a window refocuses it and Hyprland yanks the cursor to the centre of
   the new layout. Warping is disabled for the drop with Lua `hl.config({ cursor = {
   no_warps = true } })` (`beginNoWarp()`) and restored 700 ms later from the value read at
@@ -644,6 +654,26 @@ PAM, `locked` stayed true and the screen came back. Now:
   suppressed);
 - `hypridle.conf` now calls `caelestia shell lock lock` instead of `loginctl lock-session`, so the
   idle lock never goes through logind in the first place.
+
+## Overview: no black tiles after dragging
+
+Dragging windows inside a cell or between cells used to leave some preview tiles black until the
+launcher was closed and reopened. `modules/overview/WorkspaceOverview.qml`:
+
+- the window model is sorted by Hyprland window address, so moving a window does not reorder the
+  `ScriptModel` and recreate its preview delegate;
+- `previewUnder()` iterates the `Repeater` with `count`/`itemAt()` instead of `children` (Repeater
+  has no children), so dropping onto another window actually swaps them;
+- captures are paused while a drop is being applied (`freezeCaptures` -> `ScreencopyView.live`),
+  the hidden spare capture is rebuilt 450 ms later after Hyprland has retiled and clients have
+  committed, and live capture resumes 1.2 s after the drop;
+- after a same-cell swap the drop handler asks `Hyprland.refreshToplevels()` for fresh geometry:
+  Hyprland's `window.swap` does not emit the `movewindow` event the shell listens to, so the
+  preview rectangles stayed at the old layout while the captures showed the new window shape,
+  leaving black bars inside the tiles;
+- `captureReady()` requires the spare view to exist and report `hasContent`, the swap is aborted
+  instead of showing an empty view, and a restart requested while a swap is in flight is queued
+  for after it finishes.
 
 ## Version 1.9
 
