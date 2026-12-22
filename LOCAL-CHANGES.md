@@ -174,21 +174,23 @@ poll never spawns the CLI while `commandProc` is still running.
 
 ## 6. Keep awake survives a shell restart
 
-`PersistentProperties` in this version does not write state to disk (no file exists), so
-`IdleInhibitor` was reset on every shell restart. `IdleState.qml` (instantiated in `shell.qml`)
-writes `~/.local/state/caelestia/idle-inhibited` on change and restores it on startup.
-In `KeepAwakeCard` the `onToggled` handler does not write unless the value actually differs
-(protection against binding echo).
+`PersistentProperties` does not write state to disk (no file exists), so Keep awake was reset on
+every shell restart. `IdleState.qml` (instantiated in `shell.qml`) writes
+`~/.local/state/caelestia/idle-inhibited` on `RuntimeState.inhibitIdle` change and restores it on
+startup; since upstream 2.6 the in-memory flag lives in `Caelestia.State.RuntimeState`.
+In `KeepAwakeCard` and the stock `IdleInhibit` card the toggle does not write unless the value
+actually differs (protection against binding echo).
 
-`services/IdleInhibitor.qml` also holds a logind idle inhibitor through
-`systemd-inhibit --what=idle --mode=block sleep infinity` while enabled. The Wayland inhibitor
-alone can be ignored by Hyprland after monitor/lock cycles, and `hypridle` only honors logind's
-`idle` block, so without it the lock screen/DPMS/suspend still fired. `--what=idle` is enough
-for all idle timers (including hypridle's suspend listener) and deliberately does not block
-explicit sleep/manual suspend or the critical-battery hibernate.
-`modules/IdleMonitors.qml` also checks `IdleInhibitor.enabled` directly (with a `qs.services as
-Services` alias so the name does not resolve to the Wayland `IdleInhibitor` type), so the shell's
-own idle timeouts and lock-before-sleep handlers stay off too if timeouts are configured later.
+`daemons/IdleInhibit.qml` also holds a logind idle inhibitor through
+`systemd-inhibit --what=idle --mode=block` while enabled. The Wayland inhibitor alone can be
+ignored by Hyprland after monitor/lock cycles, and `hypridle` only honors logind's `idle` block,
+so without it the lock screen/DPMS/suspend still fired. `--what=idle` is enough for all idle
+timers (including hypridle's suspend listener) and deliberately does not block explicit
+sleep/manual suspend or the critical-battery hibernate. Both processes are wrapped with
+`setpriv --pdeathsig SIGTERM` so a crashed/killed shell cannot leave a stale inhibitor behind.
+`daemons/IdleMonitors.qml` checks `RuntimeState.inhibitIdle` directly (and Storm's
+`modules/IdleMonitors.qml` check was carried over to it) so the shell's own idle timeouts and
+lock-before-sleep handlers stay off too if timeouts are configured.
 
 ## 7. Settings → About branding
 
@@ -579,7 +581,7 @@ The old "missing packages" warnings for individual libraries are gone — they c
 `utils/SysInfo.qml` reads the mainboard DMI fields (`board_vendor` / `board_name`) first and falls
 back to `sys_vendor` / `product_name`: desktops commonly leave the system fields as "To Be Filled By
 O.E.M.", which `sanitiseDmi()` drops, so the Device row rendered empty. Version string bumped to
-`STORM 1.4` (now `STORM 1.8`).
+`STORM 1.4` (now `STORM 1.9`).
 
 ## Crash: KDE icon engine on the render thread
 
@@ -642,6 +644,16 @@ PAM, `locked` stayed true and the screen came back. Now:
   suppressed);
 - `hypridle.conf` now calls `caelestia shell lock lock` instead of `loginctl lock-session`, so the
   idle lock never goes through logind in the first place.
+
+## Version 1.9
+
+Rebased on upstream caelestia-shell 2.6.0: Hyprland 0.57 workspace addresses, the new
+`Caelestia.State` runtime/persistent state, hybrid idle inhibit, lock restore and face-auth
+refactor, screen rounding, video wallpapers with pause/resume, the OSD/sidebar/utilities
+`showOnHover` controls and the updated README/install flow. Storm's bar, workspace overview,
+notifications tab, plugins, clipboard panel, mime handlers and Lock/unlock patches were ported
+to the new APIs; `daemons/` moved in, `services/IdleInhibitor.qml` became
+`daemons/IdleInhibit.qml`, and `modules/Shortcuts.qml` became `daemons/Shortcuts.qml`.
 
 ## Version 1.8
 

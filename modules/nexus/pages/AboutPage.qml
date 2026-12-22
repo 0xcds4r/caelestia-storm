@@ -83,7 +83,7 @@ PageBase {
 
                 StyledText {
                     Layout.alignment: Qt.AlignHCenter
-                    text: CUtils.version ? `v${CUtils.version} | STORM 1.8` : "STORM 1.8"
+                    text: CUtils.version ? `v${CUtils.version} | STORM 1.9` : "STORM 1.9"
                     color: Colours.palette.m3onSurfaceVariant
                     font: Tokens.font.body.medium
                 }

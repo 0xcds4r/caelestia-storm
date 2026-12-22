@@ -323,9 +323,6 @@ Singleton {
     // Re-creates the Hyprland binds for the current plugin set (unbinding what was registered
     // before, so a removed plugin or a changed combo does not leave a dead shortcut behind).
     function registerBinds(): void {
-        if (!Hypr.usingLua)
-            return;
-
         const commands = [];
 
         // Unbind what an earlier shell run registered: the in-memory list is empty after a restart,

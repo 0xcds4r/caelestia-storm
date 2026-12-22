@@ -55,7 +55,7 @@ Item {
             radius: Tokens.rounding.large
             color: Qt.alpha(Colours.tPalette.m3surfaceContainer, 0.72)
 
-            StyledClippingRect {
+            ClipRect {
                 anchors.fill: parent
                 anchors.margins: Tokens.padding.small
                 visible: card.hasWeb

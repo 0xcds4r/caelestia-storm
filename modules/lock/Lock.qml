@@ -4,34 +4,43 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import Quickshell.Wayland
+import Caelestia.Services
 import qs.components.misc
+import qs.services
 
 Scope {
     id: lockScope
-
-    property alias lock: lock
 
     // Timestamp of the last successful unlock; logind/hypridle can repeat the Lock signal right
     // after it, which re-opened the lock screen the moment it was dismissed.
     property double unlockedAt: 0
 
-    // Single entry point for every lock request (shortcut, IPC, logind, session menu). A request
-    // that arrives right after an unlock is a repeat and is dropped.
-    function requestLock(debounceMs: int): void {
+    // Single entry point for lock requests that need the post-unlock debounce. A request that
+    // arrives right after an unlock is a repeat and is dropped.
+    function requestLock(debounceMs: int): bool {
         if (lock.locked)
-            return;
+            return false;
 
         const since = Date.now() - lockScope.unlockedAt;
         if (debounceMs > 0 && lockScope.unlockedAt > 0 && since < debounceMs)
-            return;
+            return false;
 
         lock.locked = true;
+        SessionManager.locked = true;
+        return true;
     }
+
+    Component.onCompleted: Hypr.extras.batchRequest(["j/getoption misc:allow_session_lock_restore", "j/locked"], (allowRestore, locked) => {
+        if (allowRestore.bool && locked.locked)
+            SessionManager.lockRequested();
+    })
 
     WlSessionLock {
         id: lock
 
         signal unlock
+
+        onSecureChanged: SessionManager.locked = secure
 
         onLockedChanged: {
             if (locked)
@@ -84,6 +93,22 @@ Scope {
         target: lock
     }
 
+    Connections {
+        function onLockRequested(): void {
+            // logind/hypridle can repeat the Lock signal for a while after an unlock, so an
+            // external lock request within the debounce window is ignored.
+            if (!lockScope.requestLock(15000))
+                SessionManager.locked = lock.locked;
+        }
+
+        function onUnlockRequested(): void {
+            if (lock.locked)
+                lock.unlock();
+        }
+
+        target: SessionManager
+    }
+
     Loader {
         asynchronous: true
         active: true
@@ -111,7 +136,7 @@ Scope {
         // qmllint enable unresolved-type
         name: "unlock"
         description: "Unlock the current session"
-        onPressed: lock.unlock()
+        onPressed: SessionManager.unlockRequested()
     }
 
     IpcHandler {
@@ -120,11 +145,11 @@ Scope {
         }
 
         function unlock(): void {
-            lock.unlock();
+            SessionManager.unlockRequested();
         }
 
         function isLocked(): bool {
-            return lock.locked;
+            return SessionManager.locked;
         }
 
         target: "lock"

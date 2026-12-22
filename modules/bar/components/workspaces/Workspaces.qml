@@ -10,62 +10,65 @@ import Caelestia.Config
 import qs.components
 import qs.services
 
-StyledClippingRect {
+ClipRect {
     id: root
 
     required property ShellScreen screen
     required property bool fullscreen
 
     readonly property HyprlandMonitor monitor: Hypr.monitorFor(screen)
-    readonly property bool onSpecial: monitor?.lastIpcObject.specialWorkspace?.name !== ""
-    readonly property int activeWsId: monitor.activeWorkspace?.id ?? 1
-    readonly property int activeWsIdx: workspaceIndex(activeWsId)
+    readonly property bool onSpecial: !!Hypr.specialWorkspaceFor(monitor)
+    readonly property string activeWsAddress: monitor?.activeWorkspace?.address ?? ""
+    readonly property int activeWsIdx: activeWsAddress ? workspaceIndex(activeWsAddress) : -1
     readonly property int shown: Math.max(1, Config.bar.workspaces.shown)
 
-    readonly property var wsIds: {
+    readonly property var wsAddresses: {
         if (Config.bar.workspaces.showUnoccupied)
             return Array.from({
                 length: shown
-            }, (_, i) => i + 1);
+            }, (_, i) => String(i + 1));
 
         const allMonitors = !Config.bar.workspaces.perMonitor;
         const ignoredTags = GlobalConfig.bar.workspaces.ignoredTags;
-        const workspaces = Hypr.workspaces.values.filter(w => w.id > 0 && (allMonitors || w.monitor === root.monitor) && (w.id === activeWsId || w.toplevels.values.some(t => !Hypr.isToplevelIgnored(t, ignoredTags))));
-        const currentIdx = workspaces.findIndex(w => w.id === activeWsId);
+        const workspaces = Hypr.workspaces.values.filter(w => Number.isInteger(Number(w.address)) && (allMonitors || w.monitor === root.monitor) && (w.address === activeWsAddress || w.toplevels.values.some(t => !Hypr.isToplevelIgnored(t, ignoredTags))));
+        const currentIdx = workspaces.findIndex(w => w.address === activeWsAddress);
         if (currentIdx < 0)
             return [];
 
         const end = CUtils.clamp(currentIdx + 1, Math.min(shown, workspaces.length), workspaces.length);
         const start = Math.max(0, end - shown);
 
-        return workspaces.slice(start, end).map(w => w.id);
+        return workspaces.slice(start, end).map(w => w.address);
     }
 
     readonly property var workspaces: {
-        workspaces.itemsDirty;
-        return wsIds.map(id => workspaces.itemAtIndex(workspaceIndex(id)));
+        CUtils.dependency(workspaces.itemsDirty);
+        return wsAddresses.map(ws => workspaces.itemAtIndex(workspaceIndex(ws)));
     }
 
     // Only relevant for when showUnoccupied is true
     readonly property int groupOffset: {
         if (!Config.bar.workspaces.showUnoccupied)
             return 0;
-        return Math.floor((activeWsId - 1) / shown) * shown;
+        return Math.floor((Math.max(1, Number(activeWsAddress) || 0) - 1) / shown) * shown;
     }
 
     property real blur: onSpecial ? 1 : 0
+    readonly property bool vertical: BarPos.vertical
 
-    function workspaceIndex(id: int): int {
+    function workspaceIndex(ws: string): int {
         if (!Config.bar.workspaces.showUnoccupied)
-            return wsIds.indexOf(id);
+            return wsAddresses.indexOf(ws);
 
-        let index = id - 1;
+        const number = Number(ws);
+        if (!Number.isInteger(number))
+            return -1;
+
+        let index = number - 1;
         while (index < 0)
             index += shown;
         return index % shown;
     }
-
-    readonly property bool vertical: BarPos.vertical
 
     implicitWidth: root.vertical ? Tokens.sizes.bar.innerWidth : horizontal.margins * 2 + horizontalLayout.implicitWidth
     implicitHeight: root.vertical ? workspaces.layoutHeight + workspaces.anchors.margins * 2 : Tokens.sizes.bar.innerWidth
@@ -119,12 +122,12 @@ StyledClippingRect {
             removeDuration: Tokens.anim.durations.expressiveDefaultEffects
 
             model: ScriptModel {
-                values: root.wsIds
+                values: root.wsAddresses
             }
 
             delegate: Workspace {
-                activeWsId: root.activeWsId
-                ws: Config.bar.workspaces.showUnoccupied ? root.groupOffset + index + 1 : modelData
+                activeWsAddress: root.activeWsAddress
+                ws: String(Config.bar.workspaces.showUnoccupied ? root.groupOffset + index + 1 : modelData)
                 monitor: root.monitor
 
                 displayType: Config.bar.workspaces.displayType
@@ -164,7 +167,7 @@ StyledClippingRect {
 
             sourceComponent: ActiveIndicator {
                 activeWs: {
-                    workspaces.itemsDirty;
+                    CUtils.dependency(workspaces.itemsDirty);
                     return workspaces.itemAtIndex(root.activeWsIdx) as Workspace;
                 }
                 mask: workspaces
@@ -177,8 +180,7 @@ StyledClippingRect {
                 const ws = (workspaces.itemAt(event.x, event.y) as Workspace)?.ws;
                 if (!ws)
                     return;
-                // Local patch: clicking the active workspace no longer toggles the special workspace
-                if (Hypr.activeWsId !== ws)
+                if (Hypr.focusedWorkspace?.address !== ws)
                     Hypr.focusWorkspace(ws);
             }
         }
@@ -249,7 +251,6 @@ StyledClippingRect {
 
         readonly property int margins: Tokens.padding.extraSmall
         readonly property int cellSize: Tokens.sizes.bar.innerWidth - Tokens.padding.small
-        readonly property int activeIndex: root.wsIds.indexOf(root.activeWsId)
 
         visible: !root.fullscreen && !root.vertical
         opacity: root.onSpecial ? 0.5 : 1
@@ -263,7 +264,7 @@ StyledClippingRect {
 
             Repeater {
                 model: ScriptModel {
-                    values: root.wsIds
+                    values: root.wsAddresses
                 }
 
                 delegate: Item {
@@ -272,7 +273,7 @@ StyledClippingRect {
                     required property int index
                     required property var modelData
 
-                    readonly property int ws: Config.bar.workspaces.showUnoccupied ? root.groupOffset + index + 1 : modelData
+                    readonly property string ws: String(Config.bar.workspaces.showUnoccupied ? root.groupOffset + index + 1 : modelData)
 
                     implicitWidth: horizontal.cellSize
                     implicitHeight: horizontal.cellSize
@@ -284,7 +285,7 @@ StyledClippingRect {
 
                         index: cell.index
                         modelData: cell.modelData
-                        activeWsId: root.activeWsId
+                        activeWsAddress: root.activeWsAddress
                         ws: cell.ws
                         monitor: root.monitor
 
@@ -302,7 +303,7 @@ StyledClippingRect {
                         cursorShape: Qt.PointingHandCursor
 
                         onClicked: {
-                            if (Hypr.activeWsId !== cell.ws)
+                            if (Hypr.focusedWorkspace?.address !== cell.ws)
                                 Hypr.focusWorkspace(cell.ws);
                         }
                     }

@@ -1,4 +1,9 @@
+.direnv
+/result
+/.qmlls.ini
 build/
+.cache/
+logs
 *.qmlc
 *.jsc
 .DS_Store

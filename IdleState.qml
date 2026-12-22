@@ -1,10 +1,10 @@
 import QtQuick
 import Quickshell
 import Quickshell.Io
-import qs.services
+import Caelestia.State
 
-// Local patch: PersistentProperties doesn't survive a shell restart here,
-// so keep the idle inhibitor state in a tiny file of our own.
+// Local patch: keep the keep-awake state in a file so it survives shell restarts
+// (RuntimeState lives in $XDG_RUNTIME_DIR and is lost on reboot).
 Item {
     id: root
 
@@ -17,17 +17,17 @@ Item {
 
         onLoaded: {
             if (text().trim() === "true")
-                IdleInhibitor.enabled = true;
+                RuntimeState.inhibitIdle = true;
         }
     }
 
     Connections {
-        function onEnabledChanged(): void {
-            writer.command = ["sh", "-c", `mkdir -p "${root.dir}" && printf '%s' '${IdleInhibitor.enabled}' > "${root.dir}/idle-inhibited"`];
+        function onInhibitIdleChanged(): void {
+            writer.command = ["sh", "-c", `mkdir -p "${root.dir}" && printf '%s' '${RuntimeState.inhibitIdle}' > "${root.dir}/idle-inhibited"`];
             writer.running = true;
         }
 
-        target: IdleInhibitor
+        target: RuntimeState
     }
 
     Process {

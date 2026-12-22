@@ -414,7 +414,7 @@ FloatingWindow {
                                 Layout.fillWidth: true
                                 implicitHeight: modelData.height ?? 280
 
-                                StyledClippingRect {
+                                ClipRect {
                                     anchors.fill: parent
                                     radius: Tokens.rounding.medium
 

@@ -197,7 +197,7 @@ FocusScope {
                     anchors.margins: Tokens.padding.small
                     spacing: Tokens.spacing.medium
 
-                    StyledClippingRect {
+                    ClipRect {
                         Layout.alignment: Qt.AlignVCenter
                         implicitWidth: Math.round(card.rowHeight * 16 / 9)
                         implicitHeight: card.rowHeight

@@ -1,22 +1,21 @@
 pragma ComponentBehavior: Bound
 
-import "lock"
 import QtQuick
 import Quickshell
 import Quickshell.Wayland
 import Quickshell.Services.UPower
 import Caelestia.Config
 import Caelestia.Services
-import qs.services as Services
+import Caelestia.State
+import qs.services
 
 Scope {
     id: root
 
-    required property Lock lock
-    readonly property bool hasPlayer: Services.Players.list.some(p => p.isPlaying)
+    readonly property bool hasPlayer: Players.list.some(p => p.isPlaying)
     readonly property bool isCharging: !UPower.onBattery
     readonly property bool enabled: {
-        if (Services.IdleInhibitor.enabled)
+        if (RuntimeState.inhibitIdle)
             return false;
         if (GlobalConfig.general.idle.inhibitWhenAudio && hasPlayer)
             return false;
@@ -30,11 +29,11 @@ Scope {
             return;
 
         if (action === "lock")
-            lock.requestLock(0);
+            SessionManager.lockRequested();
         else if (action === "unlock")
-            lock.lock.locked = false;
+            SessionManager.unlockRequested();
         else if (typeof action === "string")
-            Services.Hypr.dispatch(Services.Hypr.usingLua && ["dpms off", "dpms on"].includes(action) ? `hl.dsp.dpms({ action = "${action === "dpms off" ? "disable" : "enable"}" })` : action);
+            Hypr.dispatch(["dpms off", "dpms on"].includes(action) ? `hl.dsp.dpms({ action = "${action === "dpms off" ? "disable" : "enable"}" })` : action);
         else if (!SessionManager.exec(action))
             Quickshell.execDetached(action);
     }
@@ -42,17 +41,7 @@ Scope {
     Connections {
         function onAboutToSleep(): void {
             if (GlobalConfig.general.idle.lockBeforeSleep)
-                root.lock.requestLock(0);
-        }
-
-        function onLockRequested(): void {
-            // logind/hypridle can repeat the Lock signal for a while after an unlock, so an
-            // explicit logind lock is ignored for a short grace period after unlocking.
-            root.lock.requestLock(15000);
-        }
-
-        function onUnlockRequested(): void {
-            root.lock.lock.unlock();
+                SessionManager.lockRequested();
         }
 
         target: SessionManager

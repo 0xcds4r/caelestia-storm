@@ -82,14 +82,14 @@ Everything that differs from upstream is documented in [`LOCAL-CHANGES.md`](./LO
 - Nexus → Apps → **System handlers**: pick the default application for links and files (browser,
   mail, Telegram links, torrents, file manager, editor, video, music, images, PDF) — it writes the
   same `~/.config/mimeapps.list` entries `xdg-mime` uses;
-- Nexus → About: “Caelestia Storm”, custom logo, `v2.5.0 | STORM 1.8`;
+- Nexus → About: “Caelestia Storm”, custom logo, `v2.6.0 | STORM 1.9`;
 - Wallpaper & style → **Colours**: pick a colour scheme (`dynamic` from the wallpaper or any bundled
   one), its flavour and palette variant, or roll a random scheme;
 - the bar logo is the Arch mark, wallpaper is drawn by the shell.
 
 ## Install
 
-Requires the Caelestia packages (AUR): `quickshell-git`, `caelestia-shell` 2.5.0 and
+Requires the Caelestia packages (AUR): `quickshell-git`, `caelestia-shell` 2.6.0 and
 `caelestia-cli`. The original config from `caelestia-dots/shell` is **not** needed — this repo
 replaces it (the packages only provide the C++ QML plugin and the `caelestia` CLI).
 

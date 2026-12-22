@@ -27,7 +27,8 @@ Item {
     readonly property real pad: 0
 
     readonly property var monitor: Hypr.monitorFor(screen)
-    readonly property int activeWs: monitor?.activeWorkspace?.id ?? 1
+    readonly property string activeWsAddress: monitor?.activeWorkspace?.address ?? "1"
+    readonly property int activeWs: Math.max(1, Number(activeWsAddress) || 1)
     readonly property int liveGroup: Math.floor((activeWs - 1) / cellCount)
     property int pageOffset: 0
     readonly property int group: Math.max(0, liveGroup + pageOffset)
@@ -60,7 +61,7 @@ Item {
     }
 
     function focusWindow(addr: string, pos): void {
-        const focus = Hypr.usingLua ? `hl.dsp.focus({ window = "address:${addr}" })` : `focuswindow address:${addr}`;
+        const focus = `hl.dsp.focus({ window = "address:${addr}" })`;
 
         if (pos)
             Hypr.extras.batchMessage([`dispatch ${focus}`, `dispatch hl.dsp.cursor.move({ x = ${Math.round(pos[0])}, y = ${Math.round(pos[1])} })`]);
@@ -73,14 +74,20 @@ Item {
     readonly property real cellHeight: Math.round(cellWidth * (screen.height / screen.width))
 
     readonly property var hyprToplevels: Hypr.toplevels.values
+
+    function workspaceNumber(toplevel): int {
+        const addr = toplevel?.workspace?.address ?? "";
+        const n = Number(addr);
+        return addr !== "" && Number.isInteger(n) ? n : -1;
+    }
+
     readonly property var windows: ToplevelManager.toplevels.values.filter(t => {
-        const h = hyprFor(t);
-        const ws = h?.workspace?.id ?? -1;
+        const ws = workspaceNumber(hyprFor(t));
         return ws > group * cellCount && ws <= (group + 1) * cellCount;
     })
 
     readonly property string activeWindowAddress: {
-        const candidates = hyprToplevels.filter(t => t.workspace?.id === root.activeWs);
+        const candidates = hyprToplevels.filter(t => t.workspace?.address === root.activeWsAddress);
         if (candidates.length === 0)
             return "";
         const sorted = candidates.slice().sort((a, b) => (a.lastIpcObject?.focusHistoryID ?? 999) - (b.lastIpcObject?.focusHistoryID ?? 999));
@@ -90,7 +97,7 @@ Item {
     readonly property int highlightedCell: root.selectedCell >= 0 ? root.selectedCell : Math.max(0, Math.min(root.cellCount - 1, root.activeWs - root.baseWs))
 
     function topWindowFor(ws: int): var {
-        const wsWindows = windows.filter(t => (hyprFor(t)?.workspace?.id ?? -1) === ws);
+        const wsWindows = windows.filter(t => workspaceNumber(hyprFor(t)) === ws);
         if (wsWindows.length === 0)
             return null;
         wsWindows.sort((a, b) => (hyprFor(a)?.lastIpcObject?.focusHistoryID ?? 999) - (hyprFor(b)?.lastIpcObject?.focusHistoryID ?? 999));
@@ -136,14 +143,10 @@ Item {
         interval: 700
         repeat: false
 
-        onTriggered: if (Hypr.usingLua)
-            Hypr.extras.batchMessage([`eval hl.config({ cursor = { no_warps = ${root.noWarpsDefault} } })`])
+        onTriggered: Hypr.extras.batchMessage([`eval hl.config({ cursor = { no_warps = ${root.noWarpsDefault} } })`])
     }
 
     function beginNoWarp(): void {
-        if (!Hypr.usingLua)
-            return;
-
         Hypr.extras.batchMessage(['eval hl.config({ cursor = { no_warps = true } })']);
         restoreWarps.restart();
     }
@@ -159,7 +162,7 @@ Item {
             const child = container.children[i];
             if (!child || child === except || !child.visible || typeof child.homeX !== "number")
                 continue;
-            if ((child.hypr?.workspace?.id ?? -1) !== wsId)
+            if (root.workspaceNumber(child.hypr) !== wsId)
                 continue;
             if (px >= child.homeX && px < child.homeX + child.homeWidth && py >= child.homeY && py < child.homeY + child.homeHeight)
                 return child;
@@ -270,7 +273,7 @@ Item {
     }
 
     function hasWindows(ws: int): bool {
-        return windows.some(t => (hyprFor(t)?.workspace?.id ?? -1) === ws);
+        return windows.some(t => workspaceNumber(hyprFor(t)) === ws);
     }
 
     function hyprFor(wlToplevel) {
@@ -391,7 +394,7 @@ Item {
                 readonly property var hypr: root.hyprFor(modelData)
                 readonly property var ipc: hypr?.lastIpcObject
                 readonly property var mon: Hypr.monitors.values.find(m => (m.lastIpcObject?.id ?? -1) === (ipc?.monitor ?? -1)) ?? null
-                readonly property int index: (hypr?.workspace?.id ?? 1) - root.baseWs
+                readonly property int index: Math.max(0, root.workspaceNumber(preview.hypr) - root.baseWs)
                 readonly property real cellX: root.pad + (index % root.columns) * (root.cellWidth + root.cellSpacing)
                 readonly property real cellY: root.pad + Math.floor(index / root.columns) * (root.cellHeight + root.cellSpacing)
                 readonly property var reserved: mon?.lastIpcObject?.reserved ?? [0, 0, 0, 0]
@@ -411,15 +414,15 @@ Item {
                 // A maximized or fullscreen window covers everything else on its workspace, so the
                 // cell shows only that window
                 readonly property var coveringWindow: {
-                    const ws = preview.hypr?.workspace?.id ?? -1;
+                    const ws = preview.hypr?.workspace?.address ?? "";
 
-                    if (ws < 0)
+                    if (!ws)
                         return null;
 
                     return root.windows.find(t => {
                         const h = root.hyprFor(t);
 
-                        return (h?.workspace?.id ?? -1) === ws && ((h?.lastIpcObject?.fullscreen ?? 0) !== 0);
+                        return h?.workspace?.address === ws && ((h?.lastIpcObject?.fullscreen ?? 0) !== 0);
                     }) ?? null;
                 }
                 readonly property bool covered: preview.coveringWindow !== null && preview.coveringWindow !== preview.modelData
@@ -657,14 +660,11 @@ Item {
                         const row = Math.max(0, Math.min(root.rows - 1, Math.floor(dropY / (root.cellHeight + root.cellSpacing))));
                         const targetWs = root.baseWs + row * root.columns + col;
                         const addr = preview.ipc?.address;
-                        const currentWs = preview.hypr?.workspace?.id ?? -1;
+                        const currentWs = root.workspaceNumber(preview.hypr);
 
                         if (targetWs !== currentWs && addr) {
-                            if (Hypr.usingLua) {
-                                root.beginNoWarp();
-                                Hypr.dispatch(`hl.dsp.window.move({ workspace = ${targetWs}, window = "address:${addr}", follow = false })`);
-                            } else
-                                Hypr.dispatch(`movetoworkspacesilent ${targetWs},address:${addr}`);
+                            root.beginNoWarp();
+                            Hypr.dispatch(`hl.dsp.window.move({ workspace = ${targetWs}, window = "address:${addr}", follow = false })`);
                         } else if (targetWs === currentWs) {
                             // Dropped inside its own cell: swap with the window under the cursor. A swap
                             // keeps the focus untouched, so Hyprland does not warp the pointer.

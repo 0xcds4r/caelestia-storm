@@ -143,14 +143,14 @@ same_dir() { [[ "$(realpath -m "$1")" == "$(realpath -m "$2")" ]]; }
 if same_dir "$SRC_DIR" "$SHELL_DIR"; then
     info "already running from the installed config — skipping copy"
 elif [[ -f "$SRC_DIR/shell.qml" ]]; then
-    for f in shell.qml components modules services utils assets; do
+    for f in shell.qml components daemons modules services utils assets; do
         [[ -e "$SRC_DIR/$f" ]] || die "incomplete checkout: $SRC_DIR/$f is missing"
     done
 
     info "installing from local checkout: $SRC_DIR"
     rm -rf "$SHELL_DIR"
     mkdir -p "$SHELL_DIR/extra"
-    cp -a "$SRC_DIR"/{shell.qml,components,modules,services,utils,assets} "$SHELL_DIR"/
+    cp -a "$SRC_DIR"/{shell.qml,components,daemons,modules,services,utils,assets} "$SHELL_DIR"/
     [[ -f "$SRC_DIR/IdleState.qml" ]] && cp -a "$SRC_DIR/IdleState.qml" "$SHELL_DIR"/
     cp -a "$SRC_DIR/extra/caelestia-shell.json" "$SHELL_DIR/extra"/
     [[ -f "$SRC_DIR/LICENSE" ]] && cp -a "$SRC_DIR/LICENSE" "$SHELL_DIR"/
