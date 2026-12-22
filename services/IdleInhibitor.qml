@@ -34,6 +34,11 @@ Singleton {
         }
     }
 
+    Process {
+        running: props.enabled
+        command: ["systemd-inhibit", "--what=idle", "--who=caelestia", "--why=Keep awake", "--mode=block", "sleep", "infinity"]
+    }
+
     IpcHandler {
         function isEnabled(): bool {
             return props.enabled;

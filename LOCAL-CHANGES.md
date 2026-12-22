@@ -180,6 +180,16 @@ writes `~/.local/state/caelestia/idle-inhibited` on change and restores it on st
 In `KeepAwakeCard` the `onToggled` handler does not write unless the value actually differs
 (protection against binding echo).
 
+`services/IdleInhibitor.qml` also holds a logind idle inhibitor through
+`systemd-inhibit --what=idle --mode=block sleep infinity` while enabled. The Wayland inhibitor
+alone can be ignored by Hyprland after monitor/lock cycles, and `hypridle` only honors logind's
+`idle` block, so without it the lock screen/DPMS/suspend still fired. `--what=idle` is enough
+for all idle timers (including hypridle's suspend listener) and deliberately does not block
+explicit sleep/manual suspend or the critical-battery hibernate.
+`modules/IdleMonitors.qml` also checks `IdleInhibitor.enabled` directly (with a `qs.services as
+Services` alias so the name does not resolve to the Wayland `IdleInhibitor` type), so the shell's
+own idle timeouts and lock-before-sleep handlers stay off too if timeouts are configured later.
+
 ## 7. Settings → About branding
 
 `modules/nexus/pages/AboutPage.qml` — the hero title is "Caelestia Storm", the version line is
