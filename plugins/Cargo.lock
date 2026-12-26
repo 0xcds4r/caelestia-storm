@@ -26,3 +26,10 @@ version = "1.0.0"
 dependencies = [
  "storm-plugin-api",
 ]
+
+[[package]]
+name = "storm-wallpaperengine"
+version = "1.0.0"
+dependencies = [
+ "storm-plugin-api",
+]

@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["api", "pallete", "snow", "tree"]
+members = ["api", "pallete", "snow", "tree", "wallpaperengine"]
 
 [profile.release]
 opt-level = "z"

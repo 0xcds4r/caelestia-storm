@@ -1,0 +1,12 @@
+[package]
+name = "storm-wallpaperengine"
+version = "1.0.0"
+edition = "2021"
+description = "Use Steam Wallpaper Engine wallpapers on the Caelestia Storm desktop"
+
+[dependencies]
+storm-plugin-api = { path = "../api" }
+
+[[bin]]
+name = "storm-wallpaperengine"
+path = "src/main.rs"
