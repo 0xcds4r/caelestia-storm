@@ -246,12 +246,22 @@ Singleton {
                 if (fragment && !fragment.startsWith("/") && !fragment.startsWith("file:") && directory)
                     fragment = `${directory}/${fragment}`;
 
+                const textures = {};
+                const rawTextures = effect.textures ?? {};
+                for (const key of Object.keys(rawTextures)) {
+                    let path = String(rawTextures[key] ?? "");
+                    if (path && !path.startsWith("/") && !path.startsWith("file:") && directory)
+                        path = `${directory}/${path}`;
+                    textures[key] = path.startsWith("file:") || !path ? path : `file://${path}`;
+                }
+
                 list.push({
                     key: `${id}:${type}:${index}`,
                     pluginId: id,
                     type: type,
                     fragment: fragment.startsWith("file:") || !fragment ? fragment : `file://${fragment}`,
                     uniforms: effect.uniforms ?? {},
+                    textures: textures,
                     timeScale: effect.timeScale ?? 1,
                     renderScale: effect.renderScale ?? 1,
                     layer: effect.layer === "overlay" ? "overlay" : "background",

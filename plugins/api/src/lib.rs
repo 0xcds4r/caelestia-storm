@@ -465,6 +465,33 @@ impl<'a> Effect<'a> {
         self
     }
 
+    /// Image input for the fragment shader (a `sampler2D` uniform named `key`). The path is
+    /// relative to the plugin executable; the shell loads it into a `ShaderEffectSource`.
+    pub fn texture(mut self, key: &str, path: &str) -> Self {
+        let existing = self
+            .params
+            .iter_mut()
+            .find(|(name, _)| name == "textures");
+
+        match existing {
+            Some((_, value)) => {
+                let inner = value.trim_start_matches('{').trim_end_matches('}').trim();
+                let entry = format!("{}: {}", string(key), string(path));
+                *value = if inner.is_empty() {
+                    format!("{{ {entry} }}")
+                } else {
+                    format!("{{ {inner}, {entry} }}")
+                };
+            }
+            None => self.params.push((
+                "textures".to_string(),
+                format!("{{ {}: {} }}", string(key), string(path)),
+            )),
+        }
+
+        self
+    }
+
     /// Numeric parameter (e.g. `density`, `wind`, `speed`).
     pub fn num(mut self, key: &str, value: f64) -> Self {
         self.params.push((key.to_string(), number(value)));
@@ -615,7 +642,42 @@ pub enum Row<'a> {
     },
 }
 
-impl Row<'_> {
+impl<'a> Row<'a> {
+    /// A section header row.
+    pub fn section(text: &'a str) -> Self {
+        Row::Section(text)
+    }
+
+    /// A free-form paragraph.
+    pub fn text(text: &'a str) -> Self {
+        Row::Text(text)
+    }
+
+    /// A read-only `label: value` row.
+    pub fn info(label: &'a str, value: &'a str) -> Self {
+        Row::Info { label, subtext: "", value }
+    }
+
+    /// A read-only `label: value` row with a subtext under the label.
+    pub fn info_with(label: &'a str, subtext: &'a str, value: &'a str) -> Self {
+        Row::Info { label, subtext, value }
+    }
+
+    /// A button row with an icon and no subtext.
+    pub fn button(id: &'a str, label: &'a str, icon: &'a str) -> Self {
+        Row::Button { id, label, subtext: "", icon }
+    }
+
+    /// A toggle row with no subtext.
+    pub fn toggle(id: &'a str, label: &'a str, value: bool) -> Self {
+        Row::Toggle { id, label, subtext: "", value }
+    }
+
+    /// A text field row with a placeholder.
+    pub fn textfield(id: &'a str, label: &'a str, value: &'a str, placeholder: &'a str) -> Self {
+        Row::TextField { id, label, value, placeholder }
+    }
+
     pub fn json(&self) -> String {
         match self {
             Row::Section(text) => Fields::new().text("type", "section").text("text", text).build(),
@@ -755,6 +817,296 @@ impl<'a> Window<'a> {
     }
 }
 
+// --- JSON input -------------------------------------------------------------------------------
+
+/// A parsed JSON value. The shell speaks JSON to plugins (`event <id> <json>`) and plugin data
+/// files (Wallpaper Engine's `project.json`, package manifests, ...) are JSON too, so the crate
+/// ships a dependency-free reader next to the output builders.
+///
+/// ```no_run
+/// # let text = r#"{"title": "Aurora", "type": "scene", "tags": ["4K"]}"#;
+/// let json = storm_plugin_api::Json::parse(text).unwrap();
+/// assert_eq!(json.str("title"), Some("Aurora"));
+/// assert_eq!(json.strings("tags"), vec!["4K".to_string()]);
+/// ```
+#[derive(Debug, Clone, PartialEq)]
+pub enum Json {
+    Null,
+    Bool(bool),
+    Num(f64),
+    Str(String),
+    Arr(Vec<Json>),
+    Obj(BTreeMap<String, Json>),
+}
+
+impl Json {
+    /// Parses a complete JSON document; returns `None` for trailing garbage or malformed input.
+    pub fn parse(text: &str) -> Option<Json> {
+        let mut parser = JsonParser { bytes: text.as_bytes(), at: 0 };
+        parser.skip_ws();
+        let value = parser.value()?;
+        parser.skip_ws();
+        (parser.at == parser.bytes.len()).then_some(value)
+    }
+
+    /// Field lookup on an object.
+    pub fn get(&self, key: &str) -> Option<&Json> {
+        match self {
+            Json::Obj(map) => map.get(key),
+            _ => None,
+        }
+    }
+
+    /// Index lookup on an array.
+    pub fn index(&self, index: usize) -> Option<&Json> {
+        match self {
+            Json::Arr(items) => items.get(index),
+            _ => None,
+        }
+    }
+
+    pub fn is_null(&self) -> bool {
+        matches!(self, Json::Null)
+    }
+
+    pub fn as_str(&self) -> Option<&str> {
+        match self {
+            Json::Str(value) => Some(value),
+            _ => None,
+        }
+    }
+
+    pub fn as_bool(&self) -> Option<bool> {
+        match self {
+            Json::Bool(value) => Some(*value),
+            _ => None,
+        }
+    }
+
+    pub fn as_f64(&self) -> Option<f64> {
+        match self {
+            Json::Num(value) => Some(*value),
+            _ => None,
+        }
+    }
+
+    pub fn as_array(&self) -> Option<&[Json]> {
+        match self {
+            Json::Arr(items) => Some(items),
+            _ => None,
+        }
+    }
+
+    /// Object field as a string (`None` when absent or not a string).
+    pub fn str(&self, key: &str) -> Option<&str> {
+        self.get(key)?.as_str()
+    }
+
+    /// Object field as a boolean.
+    pub fn bool(&self, key: &str) -> Option<bool> {
+        self.get(key)?.as_bool()
+    }
+
+    /// Object field as a number.
+    pub fn f64(&self, key: &str) -> Option<f64> {
+        self.get(key)?.as_f64()
+    }
+
+    /// Object field as an array of strings; non-string entries are skipped.
+    pub fn strings(&self, key: &str) -> Vec<String> {
+        self.get(key)
+            .and_then(Json::as_array)
+            .map(|items| items.iter().filter_map(|item| item.as_str().map(str::to_string)).collect())
+            .unwrap_or_default()
+    }
+
+    /// Serializes the value back to JSON.
+    pub fn to_json(&self) -> String {
+        match self {
+            Json::Null => "null".into(),
+            Json::Bool(value) => value.to_string(),
+            Json::Num(value) => number(*value),
+            Json::Str(value) => string(value),
+            Json::Arr(items) => array(&items.iter().map(Json::to_json).collect::<Vec<_>>()),
+            Json::Obj(map) => {
+                let fields: Vec<String> = map
+                    .iter()
+                    .map(|(key, value)| format!("{}: {}", string(key), value.to_json()))
+                    .collect();
+                format!("{{ {} }}", fields.join(", "))
+            }
+        }
+    }
+}
+
+struct JsonParser<'a> {
+    bytes: &'a [u8],
+    at: usize,
+}
+
+impl JsonParser<'_> {
+    fn skip_ws(&mut self) {
+        while self.at < self.bytes.len() && matches!(self.bytes[self.at], b' ' | b'\n' | b'\r' | b'\t') {
+            self.at += 1;
+        }
+    }
+
+    fn value(&mut self) -> Option<Json> {
+        self.skip_ws();
+        match *self.bytes.get(self.at)? {
+            b'{' => self.object(),
+            b'[' => self.array(),
+            b'"' => self.string().map(Json::Str),
+            b't' => {
+                self.literal("true")?;
+                Some(Json::Bool(true))
+            }
+            b'f' => {
+                self.literal("false")?;
+                Some(Json::Bool(false))
+            }
+            b'n' => {
+                self.literal("null")?;
+                Some(Json::Null)
+            }
+            _ => self.number(),
+        }
+    }
+
+    fn literal(&mut self, word: &str) -> Option<()> {
+        if self.bytes[self.at..].starts_with(word.as_bytes()) {
+            self.at += word.len();
+            Some(())
+        } else {
+            None
+        }
+    }
+
+    fn number(&mut self) -> Option<Json> {
+        let start = self.at;
+        while self.at < self.bytes.len()
+            && matches!(self.bytes[self.at], b'-' | b'+' | b'.' | b'e' | b'E' | b'0'..=b'9')
+        {
+            self.at += 1;
+        }
+        if self.at == start {
+            return None;
+        }
+        std::str::from_utf8(&self.bytes[start..self.at]).ok()?.parse::<f64>().ok().map(Json::Num)
+    }
+
+    fn object(&mut self) -> Option<Json> {
+        self.at += 1; // {
+        let mut map = BTreeMap::new();
+        self.skip_ws();
+        if self.bytes.get(self.at) == Some(&b'}') {
+            self.at += 1;
+            return Some(Json::Obj(map));
+        }
+        loop {
+            self.skip_ws();
+            let key = self.string()?;
+            self.skip_ws();
+            if self.bytes.get(self.at) != Some(&b':') {
+                return None;
+            }
+            self.at += 1;
+            let value = self.value()?;
+            map.insert(key, value);
+            self.skip_ws();
+            match self.bytes.get(self.at) {
+                Some(b',') => self.at += 1,
+                Some(b'}') => {
+                    self.at += 1;
+                    return Some(Json::Obj(map));
+                }
+                _ => return None,
+            }
+        }
+    }
+
+    fn array(&mut self) -> Option<Json> {
+        self.at += 1; // [
+        let mut items = Vec::new();
+        self.skip_ws();
+        if self.bytes.get(self.at) == Some(&b']') {
+            self.at += 1;
+            return Some(Json::Arr(items));
+        }
+        loop {
+            items.push(self.value()?);
+            self.skip_ws();
+            match self.bytes.get(self.at) {
+                Some(b',') => self.at += 1,
+                Some(b']') => {
+                    self.at += 1;
+                    return Some(Json::Arr(items));
+                }
+                _ => return None,
+            }
+        }
+    }
+
+    fn string(&mut self) -> Option<String> {
+        if self.bytes.get(self.at) != Some(&b'"') {
+            return None;
+        }
+        self.at += 1;
+        let mut out = String::new();
+        loop {
+            let byte = *self.bytes.get(self.at)?;
+            match byte {
+                b'"' => {
+                    self.at += 1;
+                    return Some(out);
+                }
+                b'\\' => {
+                    self.at += 1;
+                    let escape = *self.bytes.get(self.at)?;
+                    self.at += 1;
+                    match escape {
+                        b'"' => out.push('"'),
+                        b'\\' => out.push('\\'),
+                        b'/' => out.push('/'),
+                        b'b' => out.push('\u{8}'),
+                        b'f' => out.push('\u{c}'),
+                        b'n' => out.push('\n'),
+                        b'r' => out.push('\r'),
+                        b't' => out.push('\t'),
+                        b'u' => {
+                            let mut code = self.hex4()?;
+                            self.at += 4;
+                            if (0xd800..0xdc00).contains(&code)
+                                && self.bytes.get(self.at) == Some(&b'\\')
+                                && self.bytes.get(self.at + 1) == Some(&b'u')
+                            {
+                                self.at += 2;
+                                let low = self.hex4()?;
+                                self.at += 4;
+                                code = 0x10000 + ((code - 0xd800) << 10) + (low - 0xdc00);
+                            }
+                            out.push(char::from_u32(code).unwrap_or('\u{fffd}'));
+                        }
+                        _ => return None,
+                    }
+                }
+                b if b < 0x20 => return None,
+                _ => {
+                    let rest = std::str::from_utf8(&self.bytes[self.at..]).ok()?;
+                    let ch = rest.chars().next()?;
+                    out.push(ch);
+                    self.at += ch.len_utf8();
+                }
+            }
+        }
+    }
+
+    fn hex4(&self) -> Option<u32> {
+        let slice = self.bytes.get(self.at..self.at + 4)?;
+        u32::from_str_radix(std::str::from_utf8(slice).ok()?, 16).ok()
+    }
+}
+
 // --- Events -----------------------------------------------------------------------------------
 
 /// A control value sent by the shell as `plugin event <id> <json>`.
@@ -802,26 +1154,82 @@ impl Event {
         let control = args.first()?.clone();
         let raw = args.get(1).map(|value| value.trim()).unwrap_or("true");
 
-        let value = if raw == "true" || raw == "false" {
-            EventValue::Bool(raw == "true")
-        } else if let Ok(number) = raw.parse::<f64>() {
-            EventValue::Number(number)
-        } else {
-            EventValue::Text(raw.trim_matches('"').to_string())
+        // The shell sends JSON, so decode strings properly (escaped quotes, \uXXXX, newlines).
+        let value = match Json::parse(raw) {
+            Some(Json::Bool(value)) => EventValue::Bool(value),
+            Some(Json::Num(value)) => EventValue::Number(value),
+            Some(Json::Str(value)) => EventValue::Text(value),
+            Some(Json::Null) => EventValue::Text(String::new()),
+            Some(other) => EventValue::Text(other.to_json()),
+            None => {
+                let trimmed = raw.trim_matches('"');
+                if trimmed == "true" || trimmed == "false" {
+                    EventValue::Bool(trimmed == "true")
+                } else if let Ok(number) = trimmed.parse::<f64>() {
+                    EventValue::Number(number)
+                } else {
+                    EventValue::Text(trimmed.to_string())
+                }
+            }
         };
 
         Some(Self { control, value })
     }
 }
 
-// --- State ------------------------------------------------------------------------------------
+// --- Paths ------------------------------------------------------------------------------------
+
+pub fn home_dir() -> PathBuf {
+    PathBuf::from(std::env::var("HOME").unwrap_or_else(|_| ".".into()))
+}
+
+/// `$VAR` when set and non-empty, otherwise `$HOME/<fallback>`.
+pub fn env_dir(var: &str, fallback: &str) -> PathBuf {
+    match std::env::var_os(var) {
+        Some(value) if !value.is_empty() => PathBuf::from(value),
+        _ => home_dir().join(fallback),
+    }
+}
+
+pub fn config_dir() -> PathBuf {
+    env_dir("XDG_CONFIG_HOME", ".config")
+}
+
+pub fn data_dir() -> PathBuf {
+    env_dir("XDG_DATA_HOME", ".local/share")
+}
+
+pub fn cache_dir() -> PathBuf {
+    env_dir("XDG_CACHE_HOME", ".cache")
+}
 
 pub fn state_dir() -> PathBuf {
-    std::env::var("XDG_STATE_HOME")
-        .map(PathBuf::from)
-        .unwrap_or_else(|_| {
-            PathBuf::from(std::env::var("HOME").unwrap_or_else(|_| ".".into())).join(".local/state")
-        })
+    env_dir("XDG_STATE_HOME", ".local/state")
+}
+
+/// `$XDG_RUNTIME_DIR`, falling back to the system temp directory.
+pub fn runtime_dir() -> PathBuf {
+    match std::env::var_os("XDG_RUNTIME_DIR") {
+        Some(value) if !value.is_empty() => PathBuf::from(value),
+        _ => std::env::temp_dir(),
+    }
+}
+
+/// Expands a leading `~` or `$HOME` in a user-supplied path.
+pub fn expand_tilde(path: &str) -> PathBuf {
+    let home = home_dir();
+    if path == "~" {
+        return home;
+    }
+    if let Some(rest) = path.strip_prefix("~/") {
+        return home.join(rest);
+    }
+    for prefix in ["$HOME/", "${HOME}/"] {
+        if let Some(rest) = path.strip_prefix(prefix) {
+            return home.join(rest);
+        }
+    }
+    PathBuf::from(path)
 }
 
 /// A tiny `key=value` store, one file per plugin.
@@ -863,6 +1271,46 @@ impl State {
 
     pub fn set(&mut self, key: &str, value: impl ToString) {
         self.values.insert(key.to_string(), value.to_string());
+    }
+
+    pub fn contains(&self, key: &str) -> bool {
+        self.values.contains_key(key)
+    }
+
+    /// Every stored key, in sorted order.
+    pub fn keys(&self) -> impl Iterator<Item = &str> {
+        self.values.keys().map(String::as_str)
+    }
+
+    /// Every stored `key, value` pair, in sorted order.
+    pub fn entries(&self) -> impl Iterator<Item = (&str, &str)> {
+        self.values.iter().map(|(key, value)| (key.as_str(), value.as_str()))
+    }
+
+    /// Removes a key and returns its previous value.
+    pub fn remove(&mut self, key: &str) -> Option<String> {
+        self.values.remove(key)
+    }
+
+    /// Removes every key starting with `prefix`; returns how many were removed.
+    pub fn remove_prefix(&mut self, prefix: &str) -> usize {
+        let before = self.values.len();
+        self.values.retain(|key, _| !key.starts_with(prefix));
+        before - self.values.len()
+    }
+
+    /// Keeps only the entries for which `keep(key, value)` is true.
+    pub fn retain<F: FnMut(&str, &str) -> bool>(&mut self, mut keep: F) {
+        self.values.retain(|key, value| keep(key, value));
+    }
+
+    pub fn clear(&mut self) {
+        self.values.clear();
+    }
+
+    /// Path of the backing `key=value` file.
+    pub fn path(&self) -> &std::path::Path {
+        &self.path
     }
 
     pub fn save(&self) -> std::io::Result<()> {

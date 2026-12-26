@@ -14,6 +14,8 @@ Item {
 
     property string fragment: ""
     property var uniforms: ({})
+    // sampler inputs: { "tx": "file:///path/to/image.png" } -> ShaderEffect property `variant tx`
+    property var textures: ({})
     property real timeScale: 1
     // 1 = render at native size; 0.5 renders a quarter of the pixels and scales up (cheap, softer)
     property real renderScale: 1
@@ -45,6 +47,9 @@ Item {
 
             names.push(`${key}:${kind}`);
         }
+
+        for (const key of Object.keys(root.textures ?? {}))
+            names.push(`tex:${key}:${root.textures[key]}`);
 
         return `${root.fragment}|${names.sort().join(",")}`;
     }
@@ -131,6 +136,25 @@ Item {
                 const type = ["vector2d", "vector3d", "vector4d"][value.length - 2];
                 lines.push(`property ${type} ${key}: Qt.${type}(${value.map(Number).join(", ")})`);
             }
+        }
+
+        const textures = root.textures ?? {};
+        const texNames = Object.keys(textures).filter(key => /^[A-Za-z_][A-Za-z0-9_]*$/.test(key));
+
+        for (let index = 0; index < texNames.length; index++) {
+            const key = texNames[index];
+            const url = String(textures[key] ?? "").replace(/\\/g, "\\\\").replace(/"/g, "\\\"");
+            if (!url)
+                continue;
+
+            lines.push(`property variant ${key}: pluginTexture${index}`);
+            lines.push("ShaderEffectSource {");
+            lines.push(`id: pluginTexture${index}`);
+            lines.push("live: false");
+            lines.push("hideSource: true");
+            lines.push("smooth: true");
+            lines.push(`sourceItem: Image { source: "${url}"; asynchronous: false; cache: false }`);
+            lines.push("}");
         }
 
         lines.push(`fragmentShader: "${root.fragment}"`);

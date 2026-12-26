@@ -157,12 +157,42 @@ shader must be premultiplied, otherwise Qt Quick blends them as opaque.
 | `Action`, `actions()` | buttons on the plugin card |
 | `Widget`, `widgets()` | taskbar entries, polled every minute |
 | `Desktop`, `desktop()` | cards on the wallpaper (text or a render-only web view) |
-| `Effect`, `effects()` | animated background effects: your own fragment shader plus its uniforms |
+| `Effect`, `effects()` | animated background effects: your own fragment shader plus its uniforms and image textures |
 | `Bind`, `binds()` | global keyboard shortcuts, sent back as `run bind <id>` |
-| `Window`, `Page`, `Row`, `slider()`, `choice()` | the window descriptor Nexus renders |
-| `Event`, `EventValue` | parsing `event <control> <json>` |
-| `State` | `key=value` store in `$XDG_STATE_HOME/<id>.conf` |
+| `Window`, `Page`, `Row`, `slider()`, `choice()` | the window descriptor Nexus renders; `Row::section/text/info/info_with/button/toggle/textfield` are shorthand constructors |
+| `Json` | dependency-free JSON reader (and `to_json()`): parse `project.json`-style plugin data files |
+| `Event`, `EventValue` | parsing `event <control> <json>` — JSON strings are decoded properly (`\n`, `\"`, `\uXXXX`) |
+| `State` | `key=value` store in `$XDG_STATE_HOME/<id>.conf`: typed getters, `set`, `contains`, `entries`, `keys`, `remove`, `remove_prefix`, `retain`, `clear`, `save` |
+| `home_dir`, `config_dir`, `data_dir`, `cache_dir`, `state_dir`, `runtime_dir`, `env_dir`, `expand_tilde` | XDG path helpers |
 | `Fields`, `escape`, `string`, `number`, `array` | building arbitrary JSON by hand |
+
+## JSON input
+
+`Json::parse` reads a whole document into `Json::{Null, Bool, Num, Str, Arr, Obj}`. Lookups:
+`get(key)`, `index(i)`, `str(key)`, `bool(key)`, `f64(key)`, `strings(key)`, and `as_str` /
+`as_bool` / `as_f64` / `as_array` on a value. `to_json()` serializes it back.
+
+```rust
+let json = api::Json::parse(&std::fs::read_to_string(path)?)?;
+let title = json.str("title").unwrap_or("Untitled");
+let tags = json.strings("tags");
+```
+
+## State editing
+
+`State` is loaded from `$XDG_STATE_HOME/<plugin id>.conf` and saved as sorted `key=value` lines.
+Besides the typed getters (`text`, `bool`, `number`) it can enumerate and edit entries, which is
+handy for per-project overrides:
+
+```rust
+let mut state = State::load("demo");
+state.set(format!("{project}:{name}"), value);       // set an override
+for (key, value) in state.entries() { /* ... */ }    // list everything
+state.remove_prefix(&format!("{project}:"));         // drop one project's overrides
+state.retain(|key, _| !key.starts_with("old:"));     // or keep what matches
+state.remove("draft");
+state.save()?;
+```
 
 The protocol itself is documented in `plugins/pallete/README.md`; the shell side lives in
 `services/Plugins.qml` and `modules/nexus/PluginWindow.qml`.

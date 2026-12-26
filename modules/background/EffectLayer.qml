@@ -54,6 +54,7 @@ Item {
                     return;
 
                 item.uniforms = effectHost.modelData.uniforms ?? ({});
+                item.textures = effectHost.modelData.textures ?? ({});
                 item.timeScale = effectHost.modelData.timeScale ?? 1;
                 item.renderScale = effectHost.modelData.renderScale ?? 1;
                 item.fragment = effectHost.modelData.fragment ?? "";

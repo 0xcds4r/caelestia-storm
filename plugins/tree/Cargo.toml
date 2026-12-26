@@ -1,0 +1,12 @@
+[package]
+name = "storm-tree"
+version = "1.0.0"
+edition = "2021"
+description = "A glowing Christmas tree for the Caelestia Storm desktop"
+
+[dependencies]
+storm-plugin-api = { path = "../api" }
+
+[[bin]]
+name = "storm-tree"
+path = "src/main.rs"
