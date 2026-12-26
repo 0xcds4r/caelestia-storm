@@ -729,3 +729,20 @@ presets, wind and density, controlled from a Nexus window or a taskbar widget.
 Bumped to `STORM 1.5` for the overview work: mouse drag inside a workspace cell
 (`hl.dsp.window.swap`), capture restarts after a drop without blanking the tiles, and
 maximized/fullscreen windows shown alone in their cell.
+
+
+## 5. Video wallpaper audio (`components/widgets/WallpaperVisual.qml`, new)
+
+Caelestia's `Caelestia.Multimedia.Visual` only wires a `VideoOutput` into its C++ `VisualSource`
+(no `AudioOutput`, no volume property), so video wallpapers are silent.
+
+- `components/widgets/WallpaperVisual.qml` (new) mirrors the `Visual` API used by
+  `WallpaperImpl.qml` (`source`, `playing`, `animate`, `unloadDelay`, `ready`) and dispatches:
+  stills/GIFs to the stock `Visual`, videos (`.mp4 .mkv .webm .mov .avi`) to a plain
+  `MediaPlayer` (`loops: Infinite`, `VideoOutput` with `PreserveAspectCrop`) with an `AudioOutput`.
+- Audio follows the Storm Wallpaper Engine plugin state: a `FileView` with `watchChanges` reads
+  `~/.local/state/storm-wallpaperengine.conf` (`mute`, `volume` 0–100) and updates `AudioOutput`
+  live. Defaults to muted when the file is missing.
+- `WallpaperImpl.qml` uses `WallpaperVisual { id: live }` instead of `Visual`.
+- Restart the shell (`caelestia shell -r` or `-k` then `-d`) after syncing this folder; a
+  running quickshell does not pick the new file up on its own.

@@ -83,7 +83,7 @@ Item {
         }
     }
 
-    Visual {
+    WallpaperVisual {
         id: live
 
         anchors.fill: parent

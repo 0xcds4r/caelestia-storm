@@ -831,13 +831,13 @@ fn window(scan: &Scan, lwe: Option<&PathBuf>, settings: &Settings) -> String {
     renderer_rows.push(Row::Toggle {
         id: "mute",
         label: "Mute wallpaper audio",
-        subtext: "Silences sound output; audio-reactive visuals keep working",
+        subtext: "Silences scene/web renderer audio and video wallpaper audio; audio-reactive visuals keep working",
         value: settings.mute,
     });
     if !settings.mute {
         renderer_rows.push(Row::Slider {
             id: "volume",
-            label: "Volume",
+            label: "Wallpaper volume",
             min: Some(0.0),
             max: Some(100.0),
             value: settings.volume,
@@ -1056,7 +1056,7 @@ fn window(scan: &Scan, lwe: Option<&PathBuf>, settings: &Settings) -> String {
     });
     source_rows.push(Row::section("How it works"));
     source_rows.push(Row::text(
-        "Video projects (mp4/webm/mkv/mov/avi) are applied natively with `caelestia wallpaper -f`: the shell plays them with its wallpaper transitions and adapts the colour scheme to the first frame. Scene and web projects are rendered by linux-wallpaperengine; its preview image is used for colours while it runs. Renderer options and per-wallpaper properties live on the Renderer page, and are passed as linux-wallpaperengine flags (--fps, --disable-parallax, --disable-mouse, --silent/--volume, --no-audio-processing, --hwdec, --no-fullscreen-pause, --set-property). The preview is also what you see if the renderer is missing, so nothing breaks.",
+        "Video projects (mp4/webm/mkv/mov/avi) are applied natively with `caelestia wallpaper -f`: the shell plays them with its wallpaper transitions and adapts the colour scheme to the first frame; the local WallpaperVisual component also plays the video's audio track using the mute/volume setting below. Scene and web projects are rendered by linux-wallpaperengine; its preview image is used for colours while it runs. Renderer options and per-wallpaper properties live on the Renderer page, and are passed as linux-wallpaperengine flags (--fps, --disable-parallax, --disable-mouse, --silent/--volume, --no-audio-processing, --hwdec, --no-fullscreen-pause, --set-property). The preview is also what you see if the renderer is missing, so nothing breaks.",
     ));
 
     api::Window::new("Wallpaper Engine")

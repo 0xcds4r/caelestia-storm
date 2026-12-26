@@ -34,8 +34,10 @@ plugin only adds a link, it never copies the video.
   - *Hardware decoding* (`auto` / `nvdec-copy` / `no` → `--hwdec`);
   - *Pause while a fullscreen app is open* (off → `--no-fullscreen-pause`);
   - *Mouse parallax* and *Mouse interaction* (off → `--disable-parallax` / `--disable-mouse`);
-  - *Mute wallpaper audio* (on → `--silent`, off → `--volume 0…100`), *Audio-reactive visuals*
-    (off → `--no-audio-processing`);
+  - *Mute wallpaper audio* / *Wallpaper volume*: for scene/web projects on → `--silent`, off →
+    `--volume 0…100`; the same state is read live by the local shell's `WallpaperVisual.qml`, which
+    plays the audio track of native video wallpapers (Caelestia's stock player has no audio output).
+    *Audio-reactive visuals* (off → `--no-audio-processing`);
   - *Apply renderer settings now* / *Stop scene renderer*;
   - **Properties of the selected scene/web wallpaper**: `linux-wallpaperengine --list-properties`
     is parsed into toggles, sliders, combo choices, colour fields (`#rrggbb`) and text inputs.
@@ -80,9 +82,11 @@ shell).
   will show 0 projects.
 - `scene`/`web` projects need Wallpaper Engine's own assets, which `linux-wallpaperengine` finds
   automatically when the game is installed in a standard Steam location.
-- Video wallpapers play through Caelestia's own video support (`qt6-multimedia`), audio is not
-  routed by the plugin. Parallax, mouse interaction and audio reactivity are scene features and
-  only work through `linux-wallpaperengine`.
+- Video wallpapers play through Caelestia's own video support (`qt6-multimedia`). Their audio
+  track is routed by the local shell fork's `components/widgets/WallpaperVisual.qml`, which follows
+  this plugin's `mute`/`volume` state (`~/.local/state/storm-wallpaperengine.conf`); stock Caelestia
+  has no audio output for videos. Parallax, mouse interaction and audio reactivity are scene
+  features and only work through `linux-wallpaperengine`.
 - Colours and text inputs for wallpaper properties are passed through verbatim; colour fields
   expect CSS hex (`#rrggbb`, `#rgb`, `#rrggbbaa`) as `linux-wallpaperengine`'s `ColorBuilder` does.
 - After editing the plugin: `./install.sh`, then Nexus → Plugins → *Rescan plugins*.
