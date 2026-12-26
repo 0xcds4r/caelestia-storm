@@ -757,3 +757,13 @@ or removed, and once for every plugin already disabled when the shell loads. Plu
 release detached runtime resources (`StormWallpaperEngine` kills its `linux-wallpaperengine`
 process, drops pending restarts, and restores the wallpaper that was active before the plugin's
 one — falling back to `assets/wallpaper.webp` — so disabling it leaves no live wallpaper running).
+
+
+## 7. Plugin gallery row (`modules/nexus/PluginWindow.qml`)
+
+New `gallery` row type rendered by `PluginWindow`: a two-column `Flow` of clickable cards with a
+rounded thumbnail (`ClipRect` + `Image`, `PreserveAspectCrop`), title, optional corner badge and
+an active border (`m3secondaryContainer` + `m3primary`) for the current value. Clicking sends
+`event <id> <value>` exactly like `choice`. Descriptor: `{type:"gallery", id, label, value,
+options:[{value, text, image, badge}]}` (`image` is a `file://` URL). API:
+`storm-plugin-api 0.3.0` adds `Row::Gallery`, `Thumb`, `thumb()`, `thumb_badge()`.

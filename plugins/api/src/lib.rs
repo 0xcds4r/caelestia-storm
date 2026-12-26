@@ -594,6 +594,24 @@ pub fn slider<'a>(
     Row::Slider { id, label, min: Some(min), max: Some(max), value, decimals }
 }
 
+/// One tile of a `Row::Gallery` wallpaper picker: thumbnail + title, clicking applies `value`.
+pub struct Thumb<'a> {
+    pub value: &'a str,
+    pub text: &'a str,
+    pub image: &'a str,
+    pub badge: &'a str,
+}
+
+/// A gallery tile without a badge.
+pub fn thumb<'a>(value: &'a str, text: &'a str, image: &'a str) -> Thumb<'a> {
+    Thumb { value, text, image, badge: "" }
+}
+
+/// A gallery tile with a small corner badge (e.g. "video", "scene").
+pub fn thumb_badge<'a>(value: &'a str, text: &'a str, image: &'a str, badge: &'a str) -> Thumb<'a> {
+    Thumb { value, text, image, badge }
+}
+
 /// One control row in a plugin window.
 pub enum Row<'a> {
     Section(&'a str),
@@ -635,6 +653,13 @@ pub enum Row<'a> {
         label: &'a str,
         value: &'a str,
         options: &'a [Choice<'a>],
+    },
+    /// A two-column grid of clickable thumbnail cards; clicking sends `event <id> <value>`.
+    Gallery {
+        id: &'a str,
+        label: &'a str,
+        value: &'a str,
+        options: &'a [Thumb<'a>],
     },
     Webview {
         url: &'a str,
@@ -734,6 +759,28 @@ impl<'a> Row<'a> {
                         &options
                             .iter()
                             .map(|option| Fields::new().text("value", option.value).text("text", option.text).build())
+                            .collect::<Vec<_>>(),
+                    ),
+                )
+                .build(),
+            Row::Gallery { id, label, value, options } => Fields::new()
+                .text("type", "gallery")
+                .text("id", id)
+                .text("label", label)
+                .text("value", value)
+                .raw(
+                    "options",
+                    array(
+                        &options
+                            .iter()
+                            .map(|option| {
+                                Fields::new()
+                                    .text("value", option.value)
+                                    .text("text", option.text)
+                                    .text("image", option.image)
+                                    .text("badge", option.badge)
+                                    .build()
+                            })
                             .collect::<Vec<_>>(),
                     ),
                 )

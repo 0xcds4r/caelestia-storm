@@ -38,6 +38,53 @@ pub struct Project {
 }
 
 impl Project {
+    /// Still image for the picker grid: static jpg/png previews first, otherwise the first frame
+    /// of an animated gif preview, rendered once into the user cache with ffmpeg.
+    pub fn thumbnail(&self) -> Option<PathBuf> {
+        for name in ["preview.jpg", "preview.png"] {
+            let candidate = self.dir.join(name);
+            if candidate.is_file() {
+                return Some(candidate);
+            }
+        }
+
+        let preview = self.preview.clone().filter(|path| path.is_file())?;
+        let is_gif = preview
+            .extension()
+            .and_then(|ext| ext.to_str())
+            .map(|ext| ext.eq_ignore_ascii_case("gif"))
+            .unwrap_or(false);
+        if !is_gif {
+            return Some(preview);
+        }
+
+        let thumbs = storm_plugin_api::cache_dir().join("storm-wallpaperengine/thumbs");
+        let safe_id: String = self
+            .id
+            .chars()
+            .map(|ch| if ch.is_ascii_alphanumeric() || ch == '-' || ch == '_' { ch } else { '_' })
+            .collect();
+        let cached = thumbs.join(format!("{safe_id}.jpg"));
+        if cached.is_file() {
+            return Some(cached);
+        }
+        if fs::create_dir_all(&thumbs).is_ok() {
+            let rendered = std::process::Command::new("ffmpeg")
+                .args(["-y", "-loglevel", "error", "-i"])
+                .arg(&preview)
+                .args(["-frames:v", "1", "-vf", "scale=480:-2"])
+                .arg(&cached)
+                .stdin(fs::File::open("/dev/null").map(std::process::Stdio::from).unwrap_or_else(|_| std::process::Stdio::null()))
+                .status()
+                .map(|status| status.success())
+                .unwrap_or(false);
+            if rendered && cached.is_file() {
+                return Some(cached);
+            }
+        }
+        Some(preview)
+    }
+
     /// Playable natively (`caelestia wallpaper`) or through linux-wallpaperengine.
     pub fn playable(&self, lwe: bool) -> bool {
         match self.kind {

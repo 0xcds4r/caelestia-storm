@@ -513,6 +513,20 @@ fn caelestia_set(path: &Path) -> Result<(), String> {
     Err(if stderr.is_empty() { "caelestia wallpaper failed".into() } else { stderr })
 }
 
+/// `file://` URL with percent-encoded bytes, safe for QML `Image.source` even with spaces/CJK.
+fn file_url(path: &Path) -> String {
+    let raw = path.to_string_lossy();
+    let mut out = String::from("file://");
+    for byte in raw.bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'/' | b'-' | b'_' | b'.' | b'~') {
+            out.push(byte as char);
+        } else {
+            out.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    out
+}
+
 fn slug(text: &str) -> String {
     let mut out = String::new();
     for ch in text.chars() {
@@ -763,20 +777,14 @@ fn window(scan: &Scan, lwe: Option<&PathBuf>, settings: &Settings) -> String {
         String::new()
     };
 
-    let option_texts: Vec<String> = shown
+    let thumb_images: Vec<String> = shown
         .iter()
-        .map(|project| {
-            if project.kind == Kind::Video {
-                project.title.clone()
-            } else {
-                format!("{} · {}", project.title, project.kind.label())
-            }
-        })
+        .map(|project| project.thumbnail().map(|path| file_url(&path)).unwrap_or_default())
         .collect();
-    let options: Vec<api::Choice<'_>> = shown
+    let thumbs: Vec<api::Thumb<'_>> = shown
         .iter()
-        .zip(option_texts.iter())
-        .map(|(project, text)| choice(&project.id, text))
+        .zip(thumb_images.iter())
+        .map(|(project, image)| api::thumb_badge(project.id.as_str(), project.title.as_str(), image.as_str(), project.kind.label()))
         .collect();
 
     let mut wallpaper_rows: Vec<Row<'_>> = Vec::new();
@@ -796,12 +804,12 @@ fn window(scan: &Scan, lwe: Option<&PathBuf>, settings: &Settings) -> String {
         placeholder: search_placeholder,
     });
 
-    if !options.is_empty() {
-        wallpaper_rows.push(Row::Choice {
+    if !thumbs.is_empty() {
+        wallpaper_rows.push(Row::Gallery {
             id: "wallpaper",
-            label: "Pick a wallpaper (click to apply)",
+            label: "Pick a wallpaper (click a preview to apply)",
             value: &settings.selected,
-            options: &options,
+            options: &thumbs,
         });
     }
     if !more_text.is_empty() {

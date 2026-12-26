@@ -159,7 +159,7 @@ shader must be premultiplied, otherwise Qt Quick blends them as opaque.
 | `Desktop`, `desktop()` | cards on the wallpaper (text or a render-only web view) |
 | `Effect`, `effects()` | animated background effects: your own fragment shader plus its uniforms and image textures |
 | `Bind`, `binds()` | global keyboard shortcuts, sent back as `run bind <id>` |
-| `Window`, `Page`, `Row`, `slider()`, `choice()` | the window descriptor Nexus renders; `Row::section/text/info/info_with/button/toggle/textfield` are shorthand constructors |
+| `Window`, `Page`, `Row`, `slider()`, `choice()`, `thumb()`, `thumb_badge()` | the window descriptor Nexus renders; `Row::section/text/info/info_with/button/toggle/textfield` are shorthand constructors; `Row::Gallery` draws thumbnail cards |
 | `Json` | dependency-free JSON reader (and `to_json()`): parse `project.json`-style plugin data files |
 | `Event`, `EventValue` | parsing `event <control> <json>` — JSON strings are decoded properly (`\n`, `\"`, `\uXXXX`) |
 | `State` | `key=value` store in `$XDG_STATE_HOME/<id>.conf`: typed getters, `set`, `contains`, `entries`, `keys`, `remove`, `remove_prefix`, `retain`, `clear`, `save` |

@@ -479,6 +479,146 @@ FloatingWindow {
                                 }
                             }
                         }
+
+                        DelegateChoice {
+                            roleValue: "gallery"
+                            delegate: ConnectedRect {
+                                id: galleryRoot
+
+                                required property var modelData
+                                required property int index
+
+                                first: true
+                                last: true
+                                Layout.fillWidth: true
+                                implicitHeight: galleryColumn.implicitHeight + Tokens.padding.medium * 2
+
+                                ColumnLayout {
+                                    id: galleryColumn
+
+                                    anchors.fill: parent
+                                    anchors.margins: Tokens.padding.medium
+                                    anchors.leftMargin: Tokens.padding.largeIncreased
+                                    anchors.rightMargin: Tokens.padding.largeIncreased
+                                    spacing: Tokens.spacing.small
+
+                                    StyledText {
+                                        Layout.fillWidth: true
+                                        text: galleryRoot.modelData.label ?? galleryRoot.modelData.id
+                                        font: Tokens.font.body.small
+                                    }
+
+                                    Flow {
+                                        id: galleryFlow
+
+                                        Layout.fillWidth: true
+                                        spacing: Tokens.spacing.small
+
+                                        Repeater {
+                                            model: galleryRoot.modelData.options ?? []
+
+                                            Item {
+                                                id: card
+
+                                                required property var modelData
+                                                required property int index
+
+                                                readonly property bool active: win.rowValue(galleryRoot.modelData.id ?? "", galleryRoot.index, galleryRoot.modelData.value ?? "") === (modelData.value ?? "")
+
+                                                width: Math.max(120, (galleryFlow.width - galleryFlow.spacing) / 2)
+                                                height: thumbClip.height + titleText.implicitHeight + Tokens.spacing.extraSmall + 14
+
+                                                Rectangle {
+                                                    id: frame
+
+                                                    anchors.fill: parent
+                                                    radius: Tokens.rounding.medium
+                                                    color: card.active ? Colours.palette.m3secondaryContainer : Colours.palette.m3surfaceContainerHigh
+                                                    border.width: card.active ? 2 : 1
+                                                    border.color: card.active ? Colours.palette.m3primary : Colours.palette.m3outlineVariant
+                                                }
+
+                                                ClipRect {
+                                                    id: thumbClip
+
+                                                    anchors.left: parent.left
+                                                    anchors.right: parent.right
+                                                    anchors.top: parent.top
+                                                    anchors.margins: 5
+                                                    height: Math.round(width * 9 / 16)
+                                                    radius: Tokens.rounding.small
+                                                    color: Colours.palette.m3surfaceContainerHighest
+
+                                                    Image {
+                                                        id: thumb
+
+                                                        anchors.fill: parent
+                                                        source: card.modelData.image ?? ""
+                                                        fillMode: Image.PreserveAspectCrop
+                                                        asynchronous: true
+                                                        cache: true
+                                                        sourceSize.width: 480
+                                                        sourceSize.height: 270
+                                                    }
+
+                                                    MaterialIcon {
+                                                        anchors.centerIn: parent
+                                                        visible: thumb.status !== Image.Ready
+                                                        text: "wallpaper"
+                                                        color: Colours.palette.m3onSurfaceVariant
+                                                    }
+
+                                                    Rectangle {
+                                                        visible: (card.modelData.badge ?? "") !== ""
+                                                        anchors.right: parent.right
+                                                        anchors.bottom: parent.bottom
+                                                        anchors.margins: 6
+                                                        width: badgeText.implicitWidth + 12
+                                                        height: badgeText.implicitHeight + 6
+                                                        radius: Tokens.rounding.small
+                                                        color: Qt.rgba(0, 0, 0, 0.55)
+
+                                                        StyledText {
+                                                            id: badgeText
+
+                                                            anchors.centerIn: parent
+                                                            text: card.modelData.badge ?? ""
+                                                            color: "white"
+                                                            font: Tokens.font.label.small
+                                                        }
+                                                    }
+                                                }
+
+                                                StyledText {
+                                                    id: titleText
+
+                                                    anchors.left: parent.left
+                                                    anchors.right: parent.right
+                                                    anchors.top: thumbClip.bottom
+                                                    anchors.leftMargin: 8
+                                                    anchors.rightMargin: 8
+                                                    anchors.topMargin: Tokens.spacing.extraSmall
+                                                    text: card.modelData.text ?? card.modelData.value ?? ""
+                                                    font: Tokens.font.label.small
+                                                    color: card.active ? Colours.palette.m3onSecondaryContainer : Colours.palette.m3onSurface
+                                                    elide: Text.ElideRight
+                                                    maximumLineCount: 2
+                                                    wrapMode: Text.Wrap
+                                                    textFormat: Text.PlainText
+                                                }
+
+                                                StateLayer {
+                                                    anchors.fill: frame
+                                                    radius: frame.radius
+                                                    color: card.active ? Colours.palette.m3onSecondaryContainer : Colours.palette.m3onSurface
+                                                    onClicked: Plugins.sendEvent(win.plugin, galleryRoot.modelData.id, card.modelData.value)
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }

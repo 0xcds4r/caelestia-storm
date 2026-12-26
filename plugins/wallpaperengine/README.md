@@ -27,8 +27,11 @@ plugin only adds a link, it never copies the video.
 
 ## Plugin window
 
-- **Wallpapers** — search box, a clickable list of all playable WE projects (click = apply),
-  *Apply selected*, *Random wallpaper*, the library-symlink toggle and *Link all video wallpapers*.
+- **Wallpapers** — search box, a two-column **preview grid** of all playable WE projects (thumbnail
+  from the project's `preview.jpg`/`preview.png`, or the first frame of `preview.gif` rendered once
+  with ffmpeg into `~/.cache/storm-wallpaperengine/thumbs/`; a small badge marks video/scene/web),
+  click a preview to apply, *Apply selected*, *Random wallpaper*, the library-symlink toggle and
+  *Link all video wallpapers*.
 - **Renderer** — everything for `linux-wallpaperengine`:
   - *FPS limit* (10–120, default 30 → `--fps`);
   - *Hardware decoding* (`auto` / `nvdec-copy` / `no` → `--hwdec`);
