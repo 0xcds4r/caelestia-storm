@@ -171,6 +171,16 @@ fn props_cache_path(id: &str) -> PathBuf {
     api::runtime_dir().join(format!("storm-wallpaperengine-props-{}.txt", safe_name(id)))
 }
 
+/// Mirrors UiPrefs.disabledPlugins: the shell writes one disabled plugin id per line into
+/// `$XDG_STATE_HOME/caelestia/disabled-plugins`.
+fn plugin_enabled() -> bool {
+    let path = api::state_dir().join("caelestia/disabled-plugins");
+    match fs::read_to_string(path) {
+        Ok(text) => !text.lines().any(|line| line.trim() == ID),
+        Err(_) => true,
+    }
+}
+
 fn process_alive(pid: u32) -> bool {
     fs::read_to_string(format!("/proc/{pid}/cmdline")).map(|text| !text.is_empty()).unwrap_or(false)
 }
@@ -248,6 +258,9 @@ fn lwe_args(settings: &Settings, project: &Project, props: &[PropOverride]) -> V
 }
 
 fn spawn_lwe(lwe: &Path, project: &Project, settings: &Settings, props: &[PropOverride]) -> Result<(), String> {
+    // Never run two renderers: a stale instance would double both GPU load and audio.
+    stop_lwe();
+
     let mut cmd = Command::new(lwe);
     for arg in lwe_args(settings, project, props) {
         cmd.arg(arg);
@@ -301,7 +314,8 @@ fn cached_properties(id: &str) -> Option<String> {
 /// detached one-shot helper. Sliders fire many events in a row — the helper only acts once the
 /// marker has been quiet for ~1 s, so a whole drag causes exactly one restart.
 fn schedule_restart(settings: &Settings) {
-    if !lwe_running() || settings.last_id.is_empty() {
+    if !plugin_enabled() || !lwe_running() || settings.last_id.is_empty() {
+        let _ = fs::remove_file(dirty_path());
         return;
     }
     let _ = fs::write(dirty_path(), &settings.last_id);
@@ -327,7 +341,7 @@ fn reconcile() -> i32 {
     }
     let id = fs::read_to_string(&path).unwrap_or_default().trim().to_string();
     let _ = fs::remove_file(&path);
-    if id.is_empty() || !lwe_running() {
+    if id.is_empty() || !lwe_running() || !plugin_enabled() {
         return 0;
     }
     let settings = Settings::load();
@@ -1102,6 +1116,13 @@ fn run(action: &str, target: Option<&str>) -> i32 {
         "stop-lwe" => {
             stop_lwe();
             println!("Scene renderer stopped");
+            0
+        }
+        "disable" => {
+            // Called by the shell when the plugin is switched off or removed: drop every detached
+            // resource this plugin owns (renderer process, pending restarts).
+            stop_lwe();
+            let _ = fs::remove_file(dirty_path());
             0
         }
         "reconcile" => reconcile(),

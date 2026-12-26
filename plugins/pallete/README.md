@@ -20,6 +20,7 @@ A plugin is just an executable that answers two commands:
 | `binds` | `[{"id": "toggle", "key": "CTRL + SUPER + SHIFT + S", "description": "..."}]` — global shortcuts; pressing one runs `run bind <id>` |
 | `window` | window descriptor (see below) |
 | `event <id> <json>` | a control in that window changed |
+| `run disable` | the shell disabled or removed the plugin (or found it disabled at startup); release detached resources such as renderers or sockets |
 
 ### Windows
 

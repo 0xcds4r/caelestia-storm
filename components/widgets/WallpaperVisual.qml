@@ -30,7 +30,12 @@ Item {
     // start blasting audio before the user turns sound on in the plugin.
     property bool audioMuted: true
     property real audioVolume: 0.15
-    readonly property string audioConfigPath: `${Quickshell.env("XDG_STATE_HOME") || Quickshell.env("HOME") + "/.local/state"}/storm-wallpaperengine.conf`
+    // When StormWallpaperEngine is disabled its audio control is gone too: stay silent like stock
+    // Caelestia rather than playing video audio nobody can mute from the plugin any more.
+    property bool pluginEnabled: true
+    readonly property string stateRoot: Quickshell.env("XDG_STATE_HOME") || `${Quickshell.env("HOME")}/.local/state`
+    readonly property string audioConfigPath: `${stateRoot}/storm-wallpaperengine.conf`
+    readonly property string disabledPluginsPath: `${stateRoot}/caelestia/disabled-plugins`
 
     function isVideoSource(path: string): bool {
         const lower = String(path).toLowerCase();
@@ -62,6 +67,10 @@ Item {
         root.audioVolume = volume;
     }
 
+    function applyDisabledPlugins(text: string): void {
+        root.pluginEnabled = !text.split("\n").some(line => line.trim() === "storm-wallpaperengine");
+    }
+
     opacity: !animate || ready ? 1 : 0
     clip: true
 
@@ -85,6 +94,16 @@ Item {
 
         onLoaded: root.applyAudioConfig(text())
         onFileChanged: reload()
+    }
+
+    FileView {
+        path: root.disabledPluginsPath
+        watchChanges: true
+        printErrors: false
+
+        onLoaded: root.applyDisabledPlugins(text())
+        onFileChanged: reload()
+        onLoadFailed: root.pluginEnabled = true
     }
 
     Loader {
@@ -172,7 +191,7 @@ Item {
             AudioOutput {
                 id: audioOut
 
-                muted: root.audioMuted
+                muted: root.audioMuted || !root.pluginEnabled
                 volume: root.audioVolume
             }
         }

@@ -744,5 +744,15 @@ Caelestia's `Caelestia.Multimedia.Visual` only wires a `VideoOutput` into its C+
   `~/.local/state/storm-wallpaperengine.conf` (`mute`, `volume` 0–100) and updates `AudioOutput`
   live. Defaults to muted when the file is missing.
 - `WallpaperImpl.qml` uses `WallpaperVisual { id: live }` instead of `Visual`.
+- Disabling the plugin silences the video audio: `WallpaperVisual` also watches
+  `$XDG_STATE_HOME/caelestia/disabled-plugins` and forces `AudioOutput.muted` when
+  `storm-wallpaperengine` is listed there (stock Caelestia behaviour).
 - Restart the shell (`caelestia shell -r` or `-k` then `-d`) after syncing this folder; a
   running quickshell does not pick the new file up on its own.
+
+## 6. Plugin disable hook (`services/Plugins.qml`)
+
+`Plugins.notifyPluginDisabled(pluginId)` runs `<plugin> run disable` when a plugin is switched off
+or removed, and once for every plugin already disabled when the shell loads. Plugins use it to
+release detached runtime resources (`StormWallpaperEngine` kills its `linux-wallpaperengine`
+process and drops pending restarts).

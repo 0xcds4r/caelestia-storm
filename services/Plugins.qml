@@ -53,6 +53,14 @@ Singleton {
             root.refreshWidgets();
     }
 
+    // A disabled plugin may own detached runtime resources (renderers, sockets, ...). Give its
+    // executable a chance to clean them up; unknown actions are ignored by plugins.
+    function notifyPluginDisabled(pluginId: string): void {
+        const plugin = root.plugins.find(item => item.id === pluginId);
+        if (plugin?.path)
+            Quickshell.execDetached([plugin.path, "run", "disable"]);
+    }
+
     // Stops everything a plugin contributed: bar widgets, desktop widgets, windows, and (optionally)
     // the colour scheme it applied.
     function forgetPlugin(pluginId: string, restoreScheme: bool): void {
@@ -63,6 +71,7 @@ Singleton {
         root.binds = root.binds.filter(bind => bind.pluginId !== pluginId);
         root.registerBinds();
         root.pluginDisabled(pluginId);
+        root.notifyPluginDisabled(pluginId);
 
         if (!UiPrefs.appliedPluginScheme.startsWith(`${pluginId}:`))
             return;
@@ -520,6 +529,13 @@ Singleton {
 
         root.plugins = list;
         root.rebuildSchemes();
+
+        // Plugins disabled before this shell run never went through forgetPlugin: clean up any
+        // leftover resources from a previous session.
+        for (const plugin of list) {
+            if (!plugin.enabled)
+                root.notifyPluginDisabled(plugin.id);
+        }
     }
 
     // Defer the first scan a little: it spawns a process per plugin and there is no reason to

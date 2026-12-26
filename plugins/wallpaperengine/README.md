@@ -48,6 +48,12 @@ plugin only adds a link, it never copies the video.
     *Load properties*).
 - **Sources** — discovered Steam libraries and counts, an *Extra folder* field and *Rescan*.
 
+Disabling the plugin (Nexus toggle or delete) makes the shell call `plugin run disable`: the
+renderer process is stopped, pending restarts are cancelled and the local `WallpaperVisual.qml`
+mutes video wallpaper audio while `storm-wallpaperengine` is in `disabled-plugins`. A renderer is
+never started twice (each spawn stops a previous instance first), so audio cannot double up
+between a scene and a video wallpaper.
+
 Renderer option and property changes restart the running scene after roughly a second of quiet
 (debounced, so dragging a slider restarts once, not per tick); *Apply renderer settings now*
 restarts immediately. The renderer PID is kept in
