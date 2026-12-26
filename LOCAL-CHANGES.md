@@ -755,4 +755,5 @@ Caelestia's `Caelestia.Multimedia.Visual` only wires a `VideoOutput` into its C+
 `Plugins.notifyPluginDisabled(pluginId)` runs `<plugin> run disable` when a plugin is switched off
 or removed, and once for every plugin already disabled when the shell loads. Plugins use it to
 release detached runtime resources (`StormWallpaperEngine` kills its `linux-wallpaperengine`
-process and drops pending restarts).
+process, drops pending restarts, and restores the wallpaper that was active before the plugin's
+one — falling back to `assets/wallpaper.webp` — so disabling it leaves no live wallpaper running).

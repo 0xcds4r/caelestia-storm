@@ -49,10 +49,13 @@ plugin only adds a link, it never copies the video.
 - **Sources** — discovered Steam libraries and counts, an *Extra folder* field and *Rescan*.
 
 Disabling the plugin (Nexus toggle or delete) makes the shell call `plugin run disable`: the
-renderer process is stopped, pending restarts are cancelled and the local `WallpaperVisual.qml`
-mutes video wallpaper audio while `storm-wallpaperengine` is in `disabled-plugins`. A renderer is
-never started twice (each spawn stops a previous instance first), so audio cannot double up
-between a scene and a video wallpaper.
+renderer process is stopped, pending restarts are cancelled, the wallpaper that was active before
+the plugin's one is restored (or Caelestia's default `assets/wallpaper.webp` if nothing was
+recorded), and the local `WallpaperVisual.qml` mutes video wallpaper audio while
+`storm-wallpaperengine` is in `disabled-plugins`. The previous wallpaper is captured right before
+each apply and never points at another Wallpaper Engine project. A renderer is never started twice
+(each spawn stops a previous instance first), so audio cannot double up between a scene and a
+video wallpaper.
 
 Renderer option and property changes restart the running scene after roughly a second of quiet
 (debounced, so dragging a slider restarts once, not per tick); *Apply renderer settings now*

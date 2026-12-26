@@ -59,6 +59,10 @@ struct Settings {
     // navigation / state
     last: String,
     last_id: String,
+    // wallpaper handling: what the plugin replaced, and which path it set last
+    previous: String,
+    plugin_active: bool,
+    last_path: String,
 }
 
 impl Settings {
@@ -86,6 +90,9 @@ impl Settings {
             pause_fullscreen: state.bool("pause_fullscreen", true),
             last: state.text("last", ""),
             last_id: state.text("last_id", ""),
+            previous: state.text("previous", ""),
+            plugin_active: state.bool("plugin_active", false),
+            last_path: state.text("last_path", ""),
         }
     }
 
@@ -107,6 +114,9 @@ impl Settings {
         state.set("pause_fullscreen", self.pause_fullscreen);
         state.set("last", &self.last);
         state.set("last_id", &self.last_id);
+        state.set("previous", &self.previous);
+        state.set("plugin_active", self.plugin_active);
+        state.set("last_path", &self.last_path);
         let _ = state.save();
     }
 }
@@ -568,6 +578,40 @@ fn apply_project(project: &Project, settings: &Settings, lwe: Option<&PathBuf>) 
     }
 }
 
+fn current_wallpaper_path() -> Option<String> {
+    let path = api::state_dir().join("caelestia/wallpaper/path.txt");
+    fs::read_to_string(path).ok().map(|text| text.trim().to_string()).filter(|text| !text.is_empty())
+}
+
+/// True when the wallpaper comes from one of the Wallpaper Engine folders the plugin manages.
+fn is_we_wallpaper(path: &str, scan: &Scan) -> bool {
+    scan.sources.iter().any(|source| path.starts_with(&source.path))
+}
+
+/// Static Caelestia wallpaper used when there is nothing to restore.
+fn fallback_wallpaper() -> Option<PathBuf> {
+    [
+        api::config_dir().join("quickshell/caelestia/assets/wallpaper.webp"),
+        PathBuf::from("/etc/xdg/quickshell/caelestia/assets/wallpaper.webp"),
+    ]
+    .into_iter()
+    .find(|path| path.is_file())
+}
+
+/// Remembers the wallpaper that was active before the plugin applied its own, so disabling the
+/// plugin can put it back. A Wallpaper Engine wallpaper is never remembered as "previous" —
+/// otherwise disabling would just restore another live wallpaper.
+fn capture_previous(settings: &mut Settings, scan: &Scan) {
+    let Some(current) = current_wallpaper_path() else { return };
+    if current == settings.last_path {
+        return;
+    }
+    if is_we_wallpaper(&current, scan) {
+        return;
+    }
+    settings.previous = current;
+}
+
 fn apply_by_id(id: &str, settings: &mut Settings, scan: &Scan, lwe: Option<&PathBuf>) -> Result<String, String> {
     let project = scan
         .projects
@@ -575,11 +619,18 @@ fn apply_by_id(id: &str, settings: &mut Settings, scan: &Scan, lwe: Option<&Path
         .find(|project| project.id == id)
         .ok_or_else(|| format!("wallpaper {id} not found"))?;
 
+    capture_previous(settings, scan);
     match apply_project(project, settings, lwe) {
         Ok(message) => {
             settings.selected = project.id.clone();
             settings.last = project.title.clone();
             settings.last_id = if matches!(project.kind, Kind::Scene | Kind::Web) { project.id.clone() } else { String::new() };
+            settings.plugin_active = true;
+            settings.last_path = match project.kind {
+                Kind::Video => project.file.as_ref().map(|path| path.display().to_string()).unwrap_or_default(),
+                Kind::Scene | Kind::Web => project.preview.as_ref().map(|path| path.display().to_string()).unwrap_or_default(),
+                Kind::Other => String::new(),
+            };
             settings.save();
             let _ = fs::remove_file(dirty_path());
             Ok(message)
@@ -1120,9 +1171,34 @@ fn run(action: &str, target: Option<&str>) -> i32 {
         }
         "disable" => {
             // Called by the shell when the plugin is switched off or removed: drop every detached
-            // resource this plugin owns (renderer process, pending restarts).
+            // resource this plugin owns (renderer process, pending restarts) and put the wallpaper
+            // that was there before back, so the live wallpaper does not keep running unmanaged.
             stop_lwe();
             let _ = fs::remove_file(dirty_path());
+
+            let current = current_wallpaper_path().unwrap_or_default();
+            // Also catches a wallpaper applied by an older plugin version that did not record
+            // `plugin_active`/`last_path` yet: any WE wallpaper on screen belongs to this plugin.
+            let ours = (!settings.last_path.is_empty() && current == settings.last_path)
+                || is_we_wallpaper(&current, &scan);
+            if ours {
+                let previous = PathBuf::from(&settings.previous);
+                let target = if !settings.previous.is_empty() && previous.is_file() {
+                    Some(previous)
+                } else {
+                    fallback_wallpaper()
+                };
+                if let Some(target) = target {
+                    let _ = caelestia_set(&target);
+                }
+            }
+            if ours || settings.plugin_active {
+                settings.plugin_active = false;
+                settings.last = String::new();
+                settings.last_id = String::new();
+                settings.last_path = String::new();
+                settings.save();
+            }
             0
         }
         "reconcile" => reconcile(),
